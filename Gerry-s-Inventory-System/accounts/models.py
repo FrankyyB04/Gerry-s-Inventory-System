@@ -138,10 +138,15 @@ class SecurityAuditLog(models.Model):
         LOGIN_SUCCESS = 'LOGIN_SUCCESS', 'Login Success'
         LOGIN_FAILED = 'LOGIN_FAILED', 'Login Failed'
         LOGIN_LOCKED = 'LOGIN_LOCKED', 'Account/IP Lockout'
+        ACCOUNT_UNLOCKED = 'ACCOUNT_UNLOCKED', 'Account Lockout Cleared'
         LOGOUT = 'LOGOUT', 'Logout'
         SESSION_TIMEOUT = 'SESSION_TIMEOUT', 'Session Idle Timeout'
+        SESSION_REVOKED = 'SESSION_REVOKED', 'Session Revoked (Authorization Changed)'
         ACCESS_DENIED = 'ACCESS_DENIED', 'Unauthorized Access Attempt (403)'
         REGISTRATION_BLOCKED = 'REGISTRATION_BLOCKED', 'Blocked Self-Registration Attempt'
+        PASSWORD_RESET = 'PASSWORD_RESET', 'Password Reset by Administrator'
+        AVATAR_UPDATED = 'AVATAR_UPDATED', 'Profile Picture Updated'
+        AVATAR_REMOVED = 'AVATAR_REMOVED', 'Profile Picture Removed'
 
     event_type = models.CharField(max_length=30, choices=EventType.choices)
     account_id_attempted = models.CharField(max_length=40, blank=True)
@@ -151,12 +156,24 @@ class SecurityAuditLog(models.Model):
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=255, blank=True)
     detail = models.CharField(max_length=255, blank=True)
+    # Snapshots captured when the event happens, so filtering by role/position stays
+    # historically accurate even after an account is re-roled or renamed.
+    actor_role = models.CharField(max_length=20, blank=True)
+    actor_job_position = models.CharField(max_length=80, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
         ordering = ['-created_at']
         verbose_name = 'Security Audit Log'
         verbose_name_plural = 'Security Audit Logs'
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.user_id:
+            if not self.actor_role:
+                self.actor_role = self.user.role
+            if not self.actor_job_position:
+                self.actor_job_position = self.user.job_position
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"[{self.created_at:%Y-%m-%d %H:%M}] {self.event_type} ({self.account_id_attempted})"

@@ -71,9 +71,11 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # MessageMiddleware must precede middleware that adds messages (session revocation
+    # and idle-timeout handlers) or Django raises MessageFailure and the request 500s.
+    'django.contrib.messages.middleware.MessageMiddleware',
     'accounts.middleware.BranchAccountAuthorizationMiddleware',
     'accounts.middleware.SessionIdleTimeoutMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'accounts.middleware.SecurityHeadersMiddleware',
 ]

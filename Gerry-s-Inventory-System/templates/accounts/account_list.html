@@ -134,10 +134,21 @@
               {% else %}
                 <span class="status-pill status-pill-critical">Deactivated</span>
               {% endif %}
+              {% if account.account_id in locked_account_ids %}
+                <span class="status-pill status-pill-warning">Locked</span>
+              {% endif %}
             </td>
             <td>{{ account.last_login|date:"M j, Y · g:i A"|default:"Never" }}</td>
             <td>
-              <a href="{% url 'system_admin:accounts' %}?edit={{ account.id }}" class="btn btn-outline btn-sm">Edit</a>
+              <div class="table-actions-cell">
+                <a href="{% url 'system_admin:accounts' %}?edit={{ account.id }}" class="btn btn-outline btn-sm">Edit</a>
+                {% if account.account_id in locked_account_ids %}
+                <form method="post" action="{% url 'system_admin:account_unlock' account.id %}" class="u-m-0">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline btn-sm">Unlock</button>
+                </form>
+                {% endif %}
+              </div>
             </td>
           </tr>
           {% empty %}

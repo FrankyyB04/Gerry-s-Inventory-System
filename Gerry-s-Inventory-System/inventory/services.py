@@ -31,7 +31,7 @@ def compute_branch_kpis():
     running_out_count = 0
     out_of_stock_count = 0
 
-    dept_totals = defaultdict(lambda: {'name': '', 'code': '', 'order': 99, 'value': Decimal('0.00'), 'count': 0})
+    dept_totals = defaultdict(lambda: {'name': '', 'code': '', 'order': 99, 'value': Decimal('0.00'), 'count': 0, 'alerts': 0})
     alert_items = []
 
     for item in ingredients:
@@ -54,6 +54,8 @@ def compute_branch_kpis():
         d['order'] = item.department.display_order
         d['value'] += val
         d['count'] += 1
+        if status != Ingredient.StockStatus.IN_STOCK:
+            d['alerts'] += 1
 
     avg_price = (price_sum / Decimal(total_items)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if total_items else Decimal('0.00')
 
@@ -65,6 +67,8 @@ def compute_branch_kpis():
     max_dept_val = departments_sorted[0]['value'] if departments_sorted and departments_sorted[0]['value'] > 0 else Decimal('1.00')
     for d in departments_sorted:
         d['bar_pct'] = int(((d['value'] / max_dept_val) * Decimal('100')).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        d['share_pct'] = ((d['value'] / total_value) * Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if total_value else Decimal('0.00')
+        d['alert_count'] = d['alerts']
 
     top_value_items = sorted(ingredients, key=lambda x: x.total_stock_value, reverse=True)[:4]
 
@@ -315,7 +319,15 @@ def reverse_deduction_transaction(user, transaction_id: int, reason: str = '') -
 
     for item in items:
         ing = locked_ingredients[item.ingredient_id]
-        ing.stock_on_hand = (ing.stock_on_hand + item.quantity_deducted).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+        # Restore exactly what the original deduction removed at the stored 3-decimal
+        # stock precision. Using the unrounded recipe quantity can inflate stock when
+        # a sub-milligram requirement rounded to zero during deduction.
+        restored_qty = (item.stock_before - item.stock_after).quantize(
+            Decimal('0.001'), rounding=ROUND_HALF_UP
+        )
+        ing.stock_on_hand = (ing.stock_on_hand + restored_qty).quantize(
+            Decimal('0.001'), rounding=ROUND_HALF_UP
+        )
         ing.save(update_fields=['stock_on_hand', 'updated_at'])
 
     txn.is_reversed = True

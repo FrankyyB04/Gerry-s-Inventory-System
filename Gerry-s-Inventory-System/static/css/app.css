@@ -1238,6 +1238,16 @@ body.sidebar-collapsed .main-viewport {
   border-radius: 999px;
 }
 
+.dept-bar-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
 /* Filter Toolbar & Tables */
 .table-card {
   background-color: var(--surface-card);
@@ -1294,6 +1304,27 @@ body.sidebar-collapsed .main-viewport {
   overflow-x: auto;
 }
 
+/* Scrollable audit & security log containers: keeps long histories viewable. */
+.log-scroll-area {
+  max-height: 460px;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+
+.log-scroll-area .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: var(--surface-subtle);
+}
+
+/* Groups the From/To date filters on a single line so long preceding filters
+   do not push them onto separate wrapped rows. */
+.filter-date-pair {
+  display: flex;
+  gap: 10px;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -1319,6 +1350,18 @@ body.sidebar-collapsed .main-viewport {
 
 .data-table tr:last-child td {
   border-bottom: none;
+}
+
+/* Date separators inside audit/log tables */
+.data-table .log-date-row td {
+  background-color: var(--surface-subtle);
+  padding: 10px 18px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .item-primary-name {

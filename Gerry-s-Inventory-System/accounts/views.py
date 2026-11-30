@@ -15,12 +15,13 @@ from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from PIL import Image, ImageOps
 
-from inventory.models import DeductionItem, DeductionTransaction, InventoryAuditLog
+from inventory.models import DeductionItem, DeductionTransaction
 from inventory.services import compute_branch_kpis
 
 from .decorators import branch_member_required, get_client_ip, system_admin_required
@@ -320,6 +321,15 @@ def avatar_update_view(request):
     _delete_avatar_file(old_name)
     purge_orphan_avatars()
 
+    SecurityAuditLog.objects.create(
+        event_type=SecurityAuditLog.EventType.AVATAR_UPDATED,
+        account_id_attempted=request.user.account_id,
+        user=request.user,
+        ip_address=get_client_ip(request),
+        user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+        detail='Uploaded and re-encoded a new profile picture.',
+    )
+
     return JsonResponse({'ok': True, 'avatar_url': request.user.avatar_url})
 
 
@@ -340,6 +350,14 @@ def avatar_remove_view(request):
 
         _delete_avatar_file(old_name)
         purge_orphan_avatars()
+        SecurityAuditLog.objects.create(
+            event_type=SecurityAuditLog.EventType.AVATAR_REMOVED,
+            account_id_attempted=request.user.account_id,
+            user=request.user,
+            ip_address=get_client_ip(request),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+            detail='Removed the stored profile picture.',
+        )
         messages.success(request, 'Profile picture removed.')
     return redirect(_safe_redirect_target(request) or post_login_redirect(request.user).url)
 
@@ -447,6 +465,15 @@ def system_admin_accounts_view(request):
 
     form = BranchAccountForm(instance=edit_account, is_create=edit_account is None)
 
+    # The brute-force tracker is keyed by "ACCOUNT_ID:IP". Surface any account that
+    # currently has an unexpired lockout so the administrator can clear it.
+    locked_account_ids = {
+        identifier.split(':', 1)[0]
+        for identifier in LoginAttemptTracker.objects.filter(
+            locked_until__gt=timezone.now()
+        ).values_list('identifier', flat=True)
+    }
+
     return render(request, 'accounts/account_list.html', {
         'active_nav': 'accounts_admin',
         'breadcrumb_label': 'Staff accounts',
@@ -457,6 +484,7 @@ def system_admin_accounts_view(request):
         'role_filter': role_filter,
         'status_filter': status_filter,
         'total_accounts': accounts.count(),
+        'locked_account_ids': locked_account_ids,
     })
 
 
@@ -491,20 +519,67 @@ def system_admin_account_create_view(request):
 def system_admin_account_update_view(request, pk: int):
     """System Administrator: update identity, job position, role, status or password."""
     account = get_object_or_404(AccountUser, pk=pk, role__in=BRANCH_ACCOUNT_ROLES)
+    old_active = account.is_active
     form = BranchAccountForm(request.POST, instance=account, is_create=False)
     if form.is_valid():
+        password_changed = bool(form.cleaned_data.get('password'))
         user = form.save()
         sync_user_role_permissions(user)
         _audit_provisioning(
             request,
-            f"Updated {user.account_id} ({user.get_role_display()}, {user.job_position}); active={user.is_active}.",
+            f"Updated {user.account_id} ({user.get_role_display()}, {user.job_position}); "
+            f"active {old_active} -> {user.is_active}; password_reset={password_changed}.",
         )
+        if password_changed:
+            SecurityAuditLog.objects.create(
+                event_type=SecurityAuditLog.EventType.PASSWORD_RESET,
+                account_id_attempted=user.account_id,
+                user=request.user,
+                ip_address=get_client_ip(request),
+                user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+                detail=f"Password reset by {request.user.account_id} for {user.account_id}.",
+            )
         messages.success(request, f"Updated account {user.account_id} ({user.full_name}).")
     else:
         error_text = "; ".join(
             f"{field}: {', '.join(errs)}" for field, errs in form.errors.items()
         )
         messages.error(request, f"Could not update account — {error_text}")
+    return redirect('system_admin:accounts')
+
+
+@never_cache
+@system_admin_required
+@require_POST
+def system_admin_unlock_account_view(request, pk: int):
+    """
+    System Administrator: clear the brute-force login lockout for a branch account.
+
+    Lockouts are tracked per Account ID and client IP, so every tracker row for the
+    account is removed. The action itself is written to the immutable security log.
+    """
+    account = get_object_or_404(AccountUser, pk=pk, role__in=BRANCH_ACCOUNT_ROLES)
+    trackers = LoginAttemptTracker.objects.filter(
+        identifier__startswith=f"{account.account_id}:"
+    )
+    cleared = trackers.count()
+    trackers.delete()
+
+    SecurityAuditLog.objects.create(
+        event_type=SecurityAuditLog.EventType.ACCOUNT_UNLOCKED,
+        account_id_attempted=account.account_id,
+        user=request.user,
+        ip_address=get_client_ip(request),
+        user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+        detail=(
+            f"Login lockout cleared for {account.account_id} by "
+            f"{request.user.account_id} ({cleared} tracker record(s) removed)."
+        ),
+    )
+    messages.success(
+        request,
+        f"Login lockout cleared for {account.full_name} ({account.account_id}).",
+    )
     return redirect('system_admin:accounts')
 
 
@@ -518,8 +593,9 @@ def system_admin_account_update_view(request, pk: int):
 def system_admin_dashboard_view(request):
     """
     System Administrator analysis dashboard:
-    branch valuation, stock health, deduction activity, employee activity and
-    recent security events. All figures are computed from live records.
+    branch valuation, stock health, deduction activity and employee activity.
+    All figures are computed from live records. Security events now live on
+    their own System Administration tab.
     """
     kpis = compute_branch_kpis()
     request._branch_kpis = kpis
@@ -597,6 +673,69 @@ def system_admin_dashboard_view(request):
         'top_consumed': top_consumed,
         'employee_activity': employee_activity,
         'daily_trend': daily_trend,
-        'recent_audit_logs': InventoryAuditLog.objects.select_related('actor')[:6],
-        'recent_security_logs': SecurityAuditLog.objects.select_related('user')[:8],
+    })
+
+
+@never_cache
+@system_admin_required
+@require_http_methods(['GET'])
+def system_admin_security_view(request):
+    """
+    System Administrator: authentication & authorization security event log with
+    event-type, search, actor role/position and date-range filtering. Served as
+    its own tab under the System Administration section.
+    """
+    security_logs = SecurityAuditLog.objects.select_related('user')
+    sec_q = request.GET.get('sec_q', '').strip()
+    sec_event = request.GET.get('sec_event', '').strip()
+    sec_role = request.GET.get('sec_role', '').strip()
+    sec_position = request.GET.get('sec_position', '').strip()
+    sec_from = request.GET.get('sec_from', '').strip()
+    sec_to = request.GET.get('sec_to', '').strip()
+
+    valid_events = {choice for choice, _label in SecurityAuditLog.EventType.choices}
+    if sec_event in valid_events:
+        security_logs = security_logs.filter(event_type=sec_event)
+    if sec_q:
+        security_logs = security_logs.filter(
+            Q(account_id_attempted__icontains=sec_q)
+            | Q(detail__icontains=sec_q)
+            | Q(ip_address__icontains=sec_q)
+        )
+    if sec_role:
+        security_logs = security_logs.filter(Q(actor_role=sec_role) | Q(user__role=sec_role))
+    if sec_position:
+        security_logs = security_logs.filter(
+            Q(actor_job_position__icontains=sec_position) | Q(user__job_position__icontains=sec_position)
+        )
+    parsed_sec_from = parse_date(sec_from) if sec_from else None
+    parsed_sec_to = parse_date(sec_to) if sec_to else None
+    if parsed_sec_from:
+        security_logs = security_logs.filter(created_at__date__gte=parsed_sec_from)
+    if parsed_sec_to:
+        security_logs = security_logs.filter(created_at__date__lte=parsed_sec_to)
+    security_logs = list(security_logs.order_by('-created_at')[:60])
+
+    position_choices = [('', 'All positions')]
+    position_values = set(
+        AccountUser.objects.exclude(job_position='').values_list('job_position', flat=True).distinct()
+    )
+    position_values.update(
+        SecurityAuditLog.objects.exclude(actor_job_position='').values_list('actor_job_position', flat=True).distinct()
+    )
+    position_choices += [(value, value) for value in sorted(position_values)]
+
+    return render(request, 'accounts/system_admin_security.html', {
+        'active_nav': 'security_events',
+        'breadcrumb_label': 'Security events',
+        'security_logs': security_logs,
+        'sec_q': sec_q,
+        'sec_event': sec_event,
+        'sec_role': sec_role,
+        'sec_position': sec_position,
+        'sec_from': sec_from,
+        'sec_to': sec_to,
+        'security_event_choices': SecurityAuditLog.EventType.choices,
+        'role_choices': [('', 'All roles')] + [(c[0], c[1]) for c in AccountUser.Role.choices],
+        'position_choices': position_choices,
     })

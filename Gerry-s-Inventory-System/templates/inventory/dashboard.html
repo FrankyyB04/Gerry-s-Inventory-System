@@ -44,7 +44,7 @@
         <span class="kpi-icon-badge">&#128214;</span>
       </div>
       <div class="kpi-value">{{ total_dishes }} dishes</div>
-      <div class="kpi-helper">{{ total_dishes }} recipes disclosed</div>
+      <div class="kpi-helper">{{ recipes_disclosed }} recipes disclosed</div>
     </div>
 
     <div class="kpi-card">
@@ -72,7 +72,7 @@
 
   <!-- 3 Staff KPI Cards -->
   <div class="kpi-grid-3">
-    <a href="{% url 'inventory:inventory_list' %}?status=RUNNING_OUT" class="kpi-card">
+    <a href="{% url 'inventory:inventory_list' %}?status=ALERTS" class="kpi-card">
       <div class="kpi-card-top">
         <span class="kpi-label">Items running out / out of stock</span>
         <span class="kpi-icon-badge">&#9888;</span>
@@ -278,7 +278,7 @@
 
       <div class="panel-footer-row">
         <span>Showing priority alerts</span>
-        <a href="{% url 'inventory:inventory_list' %}?status=RUNNING_OUT" class="text-link-crimson">Manage stock levels in Inventory &rarr;</a>
+        <a href="{% url 'inventory:inventory_list' %}?status=ALERTS" class="text-link-crimson">Manage stock levels in Inventory &rarr;</a>
       </div>
     </section>
   </div>

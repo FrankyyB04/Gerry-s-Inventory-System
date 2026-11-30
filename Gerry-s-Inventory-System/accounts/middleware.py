@@ -53,25 +53,47 @@ class BranchAccountAuthorizationMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.user.is_authenticated:
-            user = request.user
-            valid_roles = (
-                AccountUser.Role.SYSTEM_ADMIN,
-                AccountUser.Role.STORE_MANAGER,
-                AccountUser.Role.STAFF,
+        valid_roles = (
+            AccountUser.Role.SYSTEM_ADMIN,
+            AccountUser.Role.STORE_MANAGER,
+            AccountUser.Role.STAFF,
+        )
+        user = request.user if request.user.is_authenticated else None
+
+        # Django's ModelBackend returns AnonymousUser for a deactivated account, so
+        # request.user alone cannot reveal a revoked session. Inspect the session's
+        # account id as well and audit/terminate the session when that account is no
+        # longer authorized for the SM City Lucena branch.
+        if user is None:
+            session_user_id = request.session.get('_auth_user_id')
+            if session_user_id:
+                try:
+                    candidate = AccountUser.objects.filter(pk=session_user_id).first()
+                except (TypeError, ValueError):
+                    candidate = None
+                if candidate is not None and (
+                    not candidate.is_active
+                    or candidate.branch_name != 'SM City Lucena'
+                    or candidate.role not in valid_roles
+                ):
+                    user = candidate
+
+        if user is not None and (
+            not user.is_active
+            or user.branch_name != 'SM City Lucena'
+            or user.role not in valid_roles
+        ):
+            SecurityAuditLog.objects.create(
+                event_type=SecurityAuditLog.EventType.SESSION_REVOKED,
+                account_id_attempted=getattr(user, 'account_id', ''),
+                user=user,
+                ip_address=get_client_ip(request),
+                user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+                detail=f"Session revoked: invalid active/branch/role state on {request.path}",
             )
-            if not user.is_active or user.branch_name != 'SM City Lucena' or user.role not in valid_roles:
-                SecurityAuditLog.objects.create(
-                    event_type=SecurityAuditLog.EventType.ACCESS_DENIED,
-                    account_id_attempted=getattr(user, 'account_id', ''),
-                    user=user,
-                    ip_address=get_client_ip(request),
-                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
-                    detail=f"Session revoked: invalid active/branch/role state on {request.path}",
-                )
-                logout(request)
-                messages.error(request, 'Your workspace authorization is no longer active. Contact system administration.')
-                return redirect('accounts:login')
+            logout(request)
+            messages.error(request, 'Your workspace authorization is no longer active. Contact system administration.')
+            return redirect('accounts:login')
 
         return self.get_response(request)
 

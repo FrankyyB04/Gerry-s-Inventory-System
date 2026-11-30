@@ -9,7 +9,7 @@
       <p class="page-eyebrow">STANDARDIZED RECIPES &amp; COSTING</p>
       {% if request.user.is_store_manager %}
       <h1 class="page-title">Menu &amp; Disclosed Recipes</h1>
-      <p class="page-subtitle">Review dish prices, disclosed ingredients, and estimated recipe costs. {{ total_dishes_count }} dishes &middot; {{ total_categories_count }} menu categories &middot; {{ total_dishes_count }} recipes disclosed.</p>
+      <p class="page-subtitle">Review dish prices, disclosed ingredients, and estimated recipe costs. {{ total_dishes_count }} dishes &middot; {{ total_categories_count }} menu categories &middot; {{ recipes_disclosed }} recipes disclosed.</p>
       {% else %}
       <h1 class="page-title">Gerry's Grill Complete Menu &amp; Disclosed Recipes</h1>
       <p class="page-subtitle">Staff read-only view: Showing dish prices and ingredients disclosed by the Store Manager. {{ total_dishes_count }} dishes &middot; {{ total_categories_count }} menu categories.</p>

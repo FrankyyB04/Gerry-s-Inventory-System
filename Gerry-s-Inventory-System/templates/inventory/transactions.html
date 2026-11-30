@@ -27,10 +27,22 @@
         <option value="COMPLETED" {% if filters.txn_status == 'COMPLETED' %}selected{% endif %}>Completed</option>
         <option value="REVERSED" {% if filters.txn_status == 'REVERSED' %}selected{% endif %}>Reversed</option>
       </select>
-      <label class="filter-label" for="txn_from">From</label>
-      <input type="date" id="txn_from" name="txn_from" value="{{ filters.txn_from }}" class="date-input">
-      <label class="filter-label" for="txn_to">To</label>
-      <input type="date" id="txn_to" name="txn_to" value="{{ filters.txn_to }}" class="date-input">
+      <select name="txn_role" class="select-input" aria-label="Filter by performing role">
+        {% for value, label in role_choices %}
+        <option value="{{ value }}" {% if filters.txn_role == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="txn_position" class="select-input" aria-label="Filter by performing job position">
+        {% for value, label in position_choices %}
+        <option value="{{ value }}" {% if filters.txn_position == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <div class="filter-date-pair">
+        <label class="filter-label" for="txn_from">From</label>
+        <input type="date" id="txn_from" name="txn_from" value="{{ filters.txn_from }}" class="date-input">
+        <label class="filter-label" for="txn_to">To</label>
+        <input type="date" id="txn_to" name="txn_to" value="{{ filters.txn_to }}" class="date-input">
+      </div>
       <label class="filter-label" for="total_min">Total &#8369;</label>
       <input type="number" step="0.01" min="0" id="total_min" name="total_min" value="{{ filters.total_min }}" class="money-input" placeholder="Min">
       <span class="filter-label">to</span>
@@ -38,7 +50,7 @@
       <button type="submit" class="btn btn-outline">Apply filters</button>
       <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Reset</a>
     </form>
-    <div class="table-responsive">
+    <div class="table-responsive log-scroll-area">
       <table class="data-table">
         <thead>
           <tr>
@@ -52,7 +64,11 @@
           </tr>
         </thead>
         <tbody>
-          {% for txn in transactions %}
+          {% for group in txn_date_groups %}
+          <tr class="log-date-row">
+            <td colspan="7">{{ group.date|date:"l, F j, Y" }}</td>
+          </tr>
+          {% for txn in group.logs %}
           <tr>
             <td>
               <span class="item-primary-name">{{ txn.reference_code }}</span>
@@ -94,6 +110,7 @@
               {% endif %}
             </td>
           </tr>
+          {% endfor %}
           {% empty %}
           <tr>
             <td colspan="7" class="u-center-cell">No deduction transactions match these filters.</td>
@@ -120,14 +137,26 @@
         <option value="{{ value }}" {% if filters.audit_action == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
-      <label class="filter-label" for="audit_from">From</label>
-      <input type="date" id="audit_from" name="audit_from" value="{{ filters.audit_from }}" class="date-input">
-      <label class="filter-label" for="audit_to">To</label>
-      <input type="date" id="audit_to" name="audit_to" value="{{ filters.audit_to }}" class="date-input">
+      <select name="audit_role" class="select-input" aria-label="Filter by actor role">
+        {% for value, label in role_choices %}
+        <option value="{{ value }}" {% if filters.audit_role == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="audit_position" class="select-input" aria-label="Filter by actor job position">
+        {% for value, label in position_choices %}
+        <option value="{{ value }}" {% if filters.audit_position == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <div class="filter-date-pair">
+        <label class="filter-label" for="audit_from">From</label>
+        <input type="date" id="audit_from" name="audit_from" value="{{ filters.audit_from }}" class="date-input">
+        <label class="filter-label" for="audit_to">To</label>
+        <input type="date" id="audit_to" name="audit_to" value="{{ filters.audit_to }}" class="date-input">
+      </div>
       <button type="submit" class="btn btn-outline">Apply filters</button>
       <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Reset</a>
     </form>
-    <div class="table-responsive">
+    <div class="table-responsive log-scroll-area">
       <table class="data-table">
         <thead>
           <tr>
@@ -139,14 +168,22 @@
           </tr>
         </thead>
         <tbody>
-          {% for log in audit_logs %}
+          {% for group in audit_date_groups %}
+          <tr class="log-date-row">
+            <td colspan="5">{{ group.date|date:"l, F j, Y" }}</td>
+          </tr>
+          {% for log in group.logs %}
           <tr>
             <td class="u-nowrap">{{ log.created_at|date:"M j, Y · g:i A" }}</td>
             <td><span class="status-pill status-pill-positive">{{ log.get_action_type_display }}</span></td>
-            <td>{{ log.actor.full_name }} ({{ log.actor.account_id }})</td>
+            <td>
+              {{ log.actor.full_name }} ({{ log.actor.account_id }})
+              <span class="item-sub-code">{{ log.actor_role|default:log.actor.role }} &middot; {{ log.actor_job_position|default:log.actor.job_position }}</span>
+            </td>
             <td><strong>{{ log.target_label }}</strong></td>
             <td>{{ log.summary }}</td>
           </tr>
+          {% endfor %}
           {% empty %}
           <tr>
             <td colspan="5" class="u-center-cell">No audit events match these filters.</td>
@@ -205,26 +242,47 @@
         <option value="{{ value }}" {% if filters.sec_event == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
+      <select name="sec_role" class="select-input" aria-label="Filter by actor role">
+        {% for value, label in role_choices %}
+        <option value="{{ value }}" {% if filters.sec_role == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="sec_position" class="select-input" aria-label="Filter by actor job position">
+        {% for value, label in position_choices %}
+        <option value="{{ value }}" {% if filters.sec_position == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <div class="filter-date-pair">
+        <label class="filter-label" for="sec_from">From</label>
+        <input type="date" id="sec_from" name="sec_from" value="{{ filters.sec_from }}" class="date-input">
+        <label class="filter-label" for="sec_to">To</label>
+        <input type="date" id="sec_to" name="sec_to" value="{{ filters.sec_to }}" class="date-input">
+      </div>
       <button type="submit" class="btn btn-outline">Apply filters</button>
       <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Reset</a>
     </form>
-    <div class="table-responsive">
+    <div class="table-responsive log-scroll-area">
       <table class="data-table">
         <thead>
           <tr>
             <th>Timestamp</th>
             <th>Security Event</th>
             <th>Account ID</th>
+            <th>Role / Position</th>
             <th>IP Address</th>
             <th>Details</th>
           </tr>
         </thead>
         <tbody>
-          {% for slog in security_logs %}
+          {% for group in security_date_groups %}
+          <tr class="log-date-row">
+            <td colspan="6">{{ group.date|date:"l, F j, Y" }}</td>
+          </tr>
+          {% for slog in group.logs %}
           <tr>
             <td class="u-nowrap">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
             <td>
-              {% if slog.event_type == 'ACCESS_DENIED' or slog.event_type == 'LOGIN_LOCKED' or slog.event_type == 'REGISTRATION_BLOCKED' %}
+              {% if slog.event_type == 'ACCESS_DENIED' or slog.event_type == 'LOGIN_LOCKED' or slog.event_type == 'REGISTRATION_BLOCKED' or slog.event_type == 'SESSION_REVOKED' %}
                 <span class="status-pill status-pill-critical">{{ slog.get_event_type_display }}</span>
               {% elif slog.event_type == 'LOGIN_FAILED' or slog.event_type == 'SESSION_TIMEOUT' %}
                 <span class="status-pill status-pill-warning">{{ slog.get_event_type_display }}</span>
@@ -233,12 +291,14 @@
               {% endif %}
             </td>
             <td><strong>{{ slog.account_id_attempted|default:"—" }}</strong></td>
+            <td>{{ slog.actor_role|default:"—" }}<span class="item-sub-code">{{ slog.actor_job_position|default:"" }}</span></td>
             <td>{{ slog.ip_address|default:"—" }}</td>
             <td>{{ slog.detail }}</td>
           </tr>
+          {% endfor %}
           {% empty %}
           <tr>
-            <td colspan="5" class="u-center-cell">No security events match these filters.</td>
+            <td colspan="6" class="u-center-cell">No security events match these filters.</td>
           </tr>
           {% endfor %}
         </tbody>

@@ -8,7 +8,7 @@
     <div>
       <p class="page-eyebrow">SYSTEM ADMINISTRATOR</p>
       <h1 class="page-title">Branch Analysis &amp; Administration</h1>
-      <p class="page-subtitle">Live inventory valuation, deduction activity, employee usage and security events for SM City Lucena.</p>
+      <p class="page-subtitle">Live inventory valuation, deduction activity, employee usage and stock health for SM City Lucena.</p>
     </div>
     <div class="page-actions">
       <a href="{% url 'system_admin:accounts' %}" class="btn btn-primary">Manage staff accounts</a>
@@ -113,8 +113,8 @@
     <section class="panel-card">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">Inventory value by department</h2>
-          <p class="panel-desc">Live peso breakdown across SM City Lucena storage areas</p>
+          <h2 class="panel-title">Live department valuation</h2>
+          <p class="panel-desc">9 storage areas ranked by live stock valuation &mdash; portfolio share and low-stock health</p>
         </div>
       </div>
 
@@ -127,6 +127,10 @@
           </div>
           <div class="progress-track">
             <div class="dept-bar-fill" data-bar-pct="{{ dept.bar_pct }}"></div>
+          </div>
+          <div class="dept-bar-sub">
+            <span>{{ dept.share_pct|floatformat:2 }}% of portfolio stock value</span>
+            <span>{{ dept.alert_count }} low-stock alert(s)</span>
           </div>
         </div>
         {% endfor %}
@@ -177,87 +181,4 @@
     </section>
   </div>
 
-  <section class="table-card u-mt-24">
-    <div class="filter-toolbar">
-      <div>
-        <h2 class="panel-title">Authentication &amp; authorization security events</h2>
-        <p class="panel-desc">Most recent sign-ins, lockouts, blocked registrations and unauthorized access attempts.</p>
-      </div>
-      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline btn-sm">Full security log &rarr;</a>
-    </div>
-    <div class="table-responsive">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Timestamp</th>
-            <th>Event</th>
-            <th>Account ID</th>
-            <th>IP address</th>
-            <th>Details</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for slog in recent_security_logs %}
-          <tr>
-            <td class="u-nowrap">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
-            <td>
-              {% if slog.event_type == 'ACCESS_DENIED' or slog.event_type == 'LOGIN_LOCKED' or slog.event_type == 'REGISTRATION_BLOCKED' %}
-                <span class="status-pill status-pill-critical">{{ slog.get_event_type_display }}</span>
-              {% elif slog.event_type == 'LOGIN_FAILED' or slog.event_type == 'SESSION_TIMEOUT' %}
-                <span class="status-pill status-pill-warning">{{ slog.get_event_type_display }}</span>
-              {% else %}
-                <span class="status-pill status-pill-positive">{{ slog.get_event_type_display }}</span>
-              {% endif %}
-            </td>
-            <td><strong>{{ slog.account_id_attempted|default:"—" }}</strong></td>
-            <td>{{ slog.ip_address|default:"—" }}</td>
-            <td>{{ slog.detail }}</td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="5" class="empty-cell">No security events recorded yet.</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="table-card u-mt-24">
-    <div class="filter-toolbar">
-      <div>
-        <h2 class="panel-title">Recent inventory audit trail</h2>
-        <p class="panel-desc">Stock additions, edits, deductions, reversals and recipe changes.</p>
-      </div>
-    </div>
-    <div class="table-responsive">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Timestamp</th>
-            <th>Action</th>
-            <th>Actor</th>
-            <th>Target</th>
-            <th>Details</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for log in recent_audit_logs %}
-          <tr>
-            <td class="u-nowrap">{{ log.created_at|date:"M j, Y · g:i A" }}</td>
-            <td><span class="status-pill status-pill-positive">{{ log.get_action_type_display }}</span></td>
-            <td>{{ log.actor.full_name }} ({{ log.actor.account_id }})</td>
-            <td><strong>{{ log.target_label }}</strong></td>
-            <td>{{ log.summary }}</td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="5" class="empty-cell">No audit events recorded yet.</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
 {% endblock %}
-

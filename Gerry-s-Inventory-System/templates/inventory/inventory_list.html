@@ -55,6 +55,7 @@
 
         <select name="status" class="select-input" aria-label="Filter by stock status">
           <option value="">All stock statuses</option>
+          <option value="ALERTS" {% if status_filter == 'ALERTS' %}selected{% endif %}>Needs attention (running out + out of stock)</option>
           <option value="IN_STOCK" {% if status_filter == 'IN_STOCK' %}selected{% endif %}>In stock</option>
           <option value="RUNNING_OUT" {% if status_filter == 'RUNNING_OUT' %}selected{% endif %}>Running out</option>
           <option value="OUT_OF_STOCK" {% if status_filter == 'OUT_OF_STOCK' %}selected{% endif %}>Out of stock</option>

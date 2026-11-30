@@ -1,4 +1,4 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
 import uuid
 from django.contrib import messages
@@ -7,11 +7,12 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import capability_required, manager_required
-from accounts.models import SecurityAuditLog
+from accounts.models import AccountUser, SecurityAuditLog
 from accounts.permissions import RBAC_POLICY_SUMMARY
 from .forms import IngredientForm
 from .models import (
@@ -48,6 +49,33 @@ def _queued_order_map(raw) -> dict[int, int]:
     return order_map
 
 
+def _audit_blocked(request, action_type, target_label, summary):
+    """
+    Records a rejected inventory operation so failed attempts are traceable.
+    Never let audit bookkeeping break the user-facing flow.
+    """
+    try:
+        InventoryAuditLog.objects.create(
+            action_type=action_type,
+            actor=request.user,
+            target_label=str(target_label)[:180],
+            summary=str(summary),
+        )
+    except Exception:
+        pass
+
+
+def _group_logs_by_date(rows):
+    """Group date-ordered log rows into [{date, logs}] for date-separated tables."""
+    groups = []
+    for row in rows:
+        day = timezone.localtime(row.created_at).date()
+        if not groups or groups[-1]['date'] != day:
+            groups.append({'date': day, 'logs': []})
+        groups[-1]['logs'].append(row)
+    return groups
+
+
 def root_redirect_view(request):
     if request.user.is_authenticated:
         if request.user.is_system_admin:
@@ -67,6 +95,11 @@ def dashboard_view(request):
     kpis = compute_branch_kpis()
     request._branch_kpis = kpis
     total_dishes = Dish.objects.filter(is_active=True).count()
+    recipes_disclosed = (
+        Dish.objects.filter(is_active=True, recipe_ingredients__isnull=False)
+        .distinct()
+        .count()
+    )
     total_categories = MenuCategory.objects.count()
 
     live_filter = request.GET.get('live_dept', 'meat_seafood').strip()
@@ -109,6 +142,7 @@ def dashboard_view(request):
         'breadcrumb_label': 'Dashboard',
         'kpis': kpis,
         'total_dishes': total_dishes,
+        'recipes_disclosed': recipes_disclosed,
         'total_categories': total_categories,
         'live_items': live_items_sorted,
         'live_filter': live_filter,
@@ -143,7 +177,16 @@ def inventory_list_view(request):
         qs = qs.filter(department__code=dept_filter)
 
     items = list(qs)
-    if status_filter in (
+    if status_filter == 'ALERTS':
+        # Combined alert view used by the dashboard KPIs and notification popover.
+        items = [
+            i for i in items
+            if i.stock_status in (
+                Ingredient.StockStatus.RUNNING_OUT,
+                Ingredient.StockStatus.OUT_OF_STOCK,
+            )
+        ]
+    elif status_filter in (
         Ingredient.StockStatus.IN_STOCK,
         Ingredient.StockStatus.RUNNING_OUT,
         Ingredient.StockStatus.OUT_OF_STOCK,
@@ -188,6 +231,12 @@ def ingredient_create_view(request):
         error_text = "; ".join(
             f"{field}: {', '.join(errs)}" for field, errs in form.errors.items()
         )
+        _audit_blocked(
+            request,
+            InventoryAuditLog.ActionType.VALIDATION_BLOCKED,
+            request.POST.get('item_code') or 'New ingredient form',
+            f"Rejected new ingredient: {error_text}",
+        )
         messages.error(request, f"Could not add ingredient — {error_text}")
     return redirect('inventory:inventory_list')
 
@@ -217,6 +266,12 @@ def ingredient_edit_view(request, pk: int):
         error_text = "; ".join(
             f"{field}: {', '.join(errs)}" for field, errs in form.errors.items()
         )
+        _audit_blocked(
+            request,
+            InventoryAuditLog.ActionType.VALIDATION_BLOCKED,
+            f"{item.name} ({item.item_code})",
+            f"Rejected ingredient update: {error_text}",
+        )
         messages.error(request, f"Could not update ingredient — {error_text}")
     return redirect('inventory:inventory_list')
 
@@ -238,6 +293,12 @@ def ingredient_delete_view(request, pk: int):
         )
         messages.success(request, f"Deleted '{label}' from inventory.")
     except IntegrityError:
+        _audit_blocked(
+            request,
+            InventoryAuditLog.ActionType.DELETE_BLOCKED,
+            label,
+            f"Deletion blocked because {label} is referenced by disclosed recipes or historical deduction logs.",
+        )
         messages.error(
             request,
             f"Cannot delete '{label}' because it is referenced in disclosed dish recipes or historical deduction logs."
@@ -265,7 +326,10 @@ def dish_orders_view(request):
     if search_q:
         dishes_qs = dishes_qs.filter(Q(name__icontains=search_q) | Q(dish_code__icontains=search_q))
     if cat_filter:
-        dishes_qs = dishes_qs.filter(category_id=cat_filter)
+        if cat_filter.isdigit() and MenuCategory.objects.filter(pk=cat_filter).exists():
+            dishes_qs = dishes_qs.filter(category_id=cat_filter)
+        else:
+            cat_filter = ''
 
     dishes_list = list(dishes_qs)
     for d in dishes_list:
@@ -302,6 +366,8 @@ def update_order_quantities_api(request):
         payload = json.loads(request.body.decode('utf-8'))
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.'}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.'}, status=400)
 
     action = payload.get('action', 'set')
     queued = {str(k): v for k, v in _queued_order_map(request.session.get('queued_dish_orders', {})).items()}
@@ -309,17 +375,20 @@ def update_order_quantities_api(request):
     if action == 'clear':
         queued = {}
     else:
-        dish_id = str(payload.get('dish_id', ''))
+        dish_id = str(payload.get('dish_id', '')).strip()
+        # The id becomes a session key and later an int() lookup; reject anything that
+        # is not a positive numeric id (including huge values SQLite cannot bind).
+        if not dish_id.isdigit() or len(dish_id) > 18 or int(dish_id) <= 0:
+            return JsonResponse({'ok': False, 'error': 'Invalid dish selection.'}, status=400)
         try:
             qty = max(0, min(999, int(payload.get('quantity', 0))))
         except (ValueError, TypeError):
             return JsonResponse({'ok': False, 'error': 'Invalid dish quantity.'}, status=400)
 
-        if dish_id:
-            if qty > 0:
-                queued[dish_id] = qty
-            else:
-                queued.pop(dish_id, None)
+        if qty > 0:
+            queued[dish_id] = qty
+        else:
+            queued.pop(dish_id, None)
 
     request.session['queued_dish_orders'] = queued
     request.session.modified = True
@@ -372,6 +441,12 @@ def deduct_ingredients_view(request):
             f"Stock deducted successfully ({txn.reference_code}). Total issued ingredient cost: ₱{txn.total_ingredient_cost:,.2f}."
         )
     except InventoryOperationError as exc:
+        _audit_blocked(
+            request,
+            InventoryAuditLog.ActionType.DEDUCT_BLOCKED,
+            'Deduction attempt',
+            f"Stock deduction was blocked: {exc}",
+        )
         messages.error(request, str(exc))
 
     return redirect('inventory:dish_orders')
@@ -393,6 +468,12 @@ def reverse_deduction_view(request, txn_id: int):
             f"Transaction {txn.reference_code} has been reversed and exact ingredient quantities were restored to stock."
         )
     except InventoryOperationError as exc:
+        _audit_blocked(
+            request,
+            InventoryAuditLog.ActionType.REVERSE_BLOCKED,
+            f"Transaction #{txn_id}",
+            f"Reversal was blocked: {exc}",
+        )
         messages.error(request, str(exc))
 
     if next_url == 'transactions':
@@ -417,10 +498,18 @@ def menu_recipes_view(request):
     if search_q:
         dishes_qs = dishes_qs.filter(Q(name__icontains=search_q) | Q(dish_code__icontains=search_q))
     if cat_filter:
-        dishes_qs = dishes_qs.filter(category_id=cat_filter)
+        if cat_filter.isdigit() and MenuCategory.objects.filter(pk=cat_filter).exists():
+            dishes_qs = dishes_qs.filter(category_id=cat_filter)
+        else:
+            cat_filter = ''
 
     total_dishes_count = Dish.objects.filter(is_active=True).count()
     total_categories_count = MenuCategory.objects.count()
+    recipes_disclosed = (
+        Dish.objects.filter(is_active=True, recipe_ingredients__isnull=False)
+        .distinct()
+        .count()
+    )
 
     paginator = Paginator(dishes_qs, 8)
     page_obj = paginator.get_page(request.GET.get('page', 1))
@@ -432,6 +521,7 @@ def menu_recipes_view(request):
         'breadcrumb_label': 'Menu & recipes',
         'page_obj': page_obj,
         'total_dishes_count': total_dishes_count,
+        'recipes_disclosed': recipes_disclosed,
         'total_categories_count': total_categories_count,
         'categories': MenuCategory.objects.all(),
         'all_ingredients': all_ingredients,
@@ -453,6 +543,16 @@ def recipe_update_view(request, dish_id: int):
     ingredient_ids = request.POST.getlist('ingredient_id[]')
     quantities = request.POST.getlist('quantity_required[]')
 
+    def reject(message):
+        _audit_blocked(
+            request,
+            InventoryAuditLog.ActionType.VALIDATION_BLOCKED,
+            f"{dish.name} ({dish.dish_code})",
+            f"Rejected recipe update: {message}",
+        )
+        messages.error(request, message)
+        return redirect('inventory:menu_recipes')
+
     parsed_lines = {}
     for ing_id_raw, qty_raw in zip(ingredient_ids, quantities):
         ing_id_raw = ing_id_raw.strip()
@@ -463,18 +563,23 @@ def recipe_update_view(request, dish_id: int):
             ing_id = int(ing_id_raw)
             qty = Decimal(qty_raw)
         except (ValueError, InvalidOperation):
-            messages.error(request, "Invalid ingredient or quantity value in recipe form.")
-            return redirect('inventory:menu_recipes')
+            return reject("Invalid ingredient or quantity value in recipe form.")
 
+        # Reject NaN/Infinity before comparing: Decimal('NaN') comparisons raise
+        # InvalidOperation, and an infinite quantity cannot be stored in the field.
+        if not qty.is_finite() or qty > Decimal('99999999.9999'):
+            return reject("Invalid ingredient or quantity value in recipe form.")
+
+        qty = qty.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
         if qty <= Decimal('0'):
-            messages.error(request, "Recipe ingredient quantities must be greater than zero.")
-            return redirect('inventory:menu_recipes')
+            return reject("Recipe ingredient quantities must be greater than zero.")
 
         parsed_lines[ing_id] = parsed_lines.get(ing_id, Decimal('0')) + qty
+        if parsed_lines[ing_id] > Decimal('99999999.9999'):
+            return reject("Invalid ingredient or quantity value in recipe form.")
 
     if not parsed_lines:
-        messages.error(request, "A disclosed dish recipe must include at least one raw ingredient.")
-        return redirect('inventory:menu_recipes')
+        return reject("A disclosed dish recipe must include at least one raw ingredient.")
 
     valid_ingredients = {
         ing.id: ing for ing in Ingredient.objects.filter(id__in=parsed_lines.keys())
@@ -507,13 +612,42 @@ def _parse_date_param(value):
     return parse_date(value) if value else None
 
 
+def _role_choices():
+    return [('', 'All roles')] + list(AccountUser.Role.choices)
+
+
+def _position_choices():
+    """Job positions currently assigned plus any recorded historically in logs."""
+    positions = set(
+        AccountUser.objects.exclude(job_position='')
+        .values_list('job_position', flat=True)
+        .distinct()
+    )
+    positions.update(
+        InventoryAuditLog.objects.exclude(actor_job_position='')
+        .values_list('actor_job_position', flat=True)
+        .distinct()
+    )
+    positions.update(
+        SecurityAuditLog.objects.exclude(actor_job_position='')
+        .values_list('actor_job_position', flat=True)
+        .distinct()
+    )
+    return [('', 'All positions')] + [(p, p) for p in sorted(positions)]
+
+
 def _parse_decimal_param(value):
     if not value:
         return None
     try:
-        return Decimal(value)
+        parsed = Decimal(value)
     except (InvalidOperation, TypeError, ValueError):
         return None
+    # NaN/Infinity are accepted by Decimal() but rejected by the DecimalField
+    # lookup, so treat them as absent filters instead of raising a 500.
+    if not parsed.is_finite():
+        return None
+    return parsed
 
 
 @capability_required('view_transactions')
@@ -526,6 +660,8 @@ def transactions_history_view(request):
     """
     txn_q = request.GET.get('txn_q', '').strip()
     txn_status = request.GET.get('txn_status', '').strip()
+    txn_role = request.GET.get('txn_role', '').strip()
+    txn_position = request.GET.get('txn_position', '').strip()
     txn_from = request.GET.get('txn_from', '').strip()
     txn_to = request.GET.get('txn_to', '').strip()
     total_min = request.GET.get('total_min', '').strip()
@@ -546,6 +682,14 @@ def transactions_history_view(request):
     elif txn_status == 'REVERSED':
         transactions = transactions.filter(is_reversed=True)
 
+    valid_roles = {choice for choice, _label in AccountUser.Role.choices}
+    if txn_role in valid_roles:
+        transactions = transactions.filter(performed_by__role=txn_role)
+    else:
+        txn_role = ''
+    if txn_position:
+        transactions = transactions.filter(performed_by__job_position=txn_position)
+
     parsed_from = _parse_date_param(txn_from)
     parsed_to = _parse_date_param(txn_to)
     if parsed_from:
@@ -564,6 +708,8 @@ def transactions_history_view(request):
 
     audit_action = request.GET.get('audit_action', '').strip()
     audit_q = request.GET.get('audit_q', '').strip()
+    audit_role = request.GET.get('audit_role', '').strip()
+    audit_position = request.GET.get('audit_position', '').strip()
     audit_from = request.GET.get('audit_from', '').strip()
     audit_to = request.GET.get('audit_to', '').strip()
 
@@ -580,17 +726,27 @@ def transactions_history_view(request):
             | Q(target_label__icontains=audit_q)
             | Q(summary__icontains=audit_q)
         )
+    if audit_role in valid_roles:
+        audit_logs = audit_logs.filter(actor_role=audit_role)
+    else:
+        audit_role = ''
+    if audit_position:
+        audit_logs = audit_logs.filter(actor_job_position=audit_position)
     parsed_audit_from = _parse_date_param(audit_from)
     parsed_audit_to = _parse_date_param(audit_to)
     if parsed_audit_from:
         audit_logs = audit_logs.filter(created_at__date__gte=parsed_audit_from)
     if parsed_audit_to:
         audit_logs = audit_logs.filter(created_at__date__lte=parsed_audit_to)
-    audit_logs = audit_logs[:60]
+    audit_logs = list(audit_logs[:60])
 
     can_view_security = request.user.has_capability('view_security_audit')
     sec_event = request.GET.get('sec_event', '').strip()
     sec_q = request.GET.get('sec_q', '').strip()
+    sec_role = request.GET.get('sec_role', '').strip()
+    sec_position = request.GET.get('sec_position', '').strip()
+    sec_from = request.GET.get('sec_from', '').strip()
+    sec_to = request.GET.get('sec_to', '').strip()
     security_logs = []
     if can_view_security:
         security_logs = SecurityAuditLog.objects.select_related('user')
@@ -605,31 +761,56 @@ def transactions_history_view(request):
                 | Q(detail__icontains=sec_q)
                 | Q(ip_address__icontains=sec_q)
             )
-        security_logs = security_logs[:60]
+        if sec_role in valid_roles:
+            security_logs = security_logs.filter(actor_role=sec_role)
+        else:
+            sec_role = ''
+        if sec_position:
+            security_logs = security_logs.filter(actor_job_position=sec_position)
+        parsed_sec_from = _parse_date_param(sec_from)
+        parsed_sec_to = _parse_date_param(sec_to)
+        if parsed_sec_from:
+            security_logs = security_logs.filter(created_at__date__gte=parsed_sec_from)
+        if parsed_sec_to:
+            security_logs = security_logs.filter(created_at__date__lte=parsed_sec_to)
+        security_logs = list(security_logs[:60])
 
     return render(request, 'inventory/transactions.html', {
         'active_nav': 'transactions',
         'breadcrumb_label': 'Transactions & audit log',
         'transactions': transactions,
+        'txn_date_groups': _group_logs_by_date(transactions),
         'audit_logs': audit_logs,
+        'audit_date_groups': _group_logs_by_date(audit_logs),
         'can_view_security': can_view_security,
         'security_logs': security_logs,
+        'security_date_groups': _group_logs_by_date(security_logs),
         'rbac_policy_summary': RBAC_POLICY_SUMMARY if can_view_security else [],
         'audit_action_choices': InventoryAuditLog.ActionType.choices,
         'security_event_choices': SecurityAuditLog.EventType.choices,
+        'role_choices': _role_choices(),
+        'position_choices': _position_choices(),
         'filters': {
             'txn_q': txn_q,
             'txn_status': txn_status,
+            'txn_role': txn_role,
+            'txn_position': txn_position,
             'txn_from': txn_from,
             'txn_to': txn_to,
             'total_min': total_min,
             'total_max': total_max,
             'audit_action': audit_action,
             'audit_q': audit_q,
+            'audit_role': audit_role,
+            'audit_position': audit_position,
             'audit_from': audit_from,
             'audit_to': audit_to,
             'sec_event': sec_event,
             'sec_q': sec_q,
+            'sec_role': sec_role,
+            'sec_position': sec_position,
+            'sec_from': sec_from,
+            'sec_to': sec_to,
         },
     })
 

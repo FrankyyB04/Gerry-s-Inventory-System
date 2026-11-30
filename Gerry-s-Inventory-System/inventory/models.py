@@ -227,15 +227,30 @@ class InventoryAuditLog(models.Model):
         DEDUCT_STOCK = 'DEDUCT_STOCK', 'Deducted Dish Ingredients'
         REVERSE_DEDUCTION = 'REVERSE_DEDUCTION', 'Reversed Stock Deduction'
         EDIT_RECIPE = 'EDIT_RECIPE', 'Edited Disclosed Recipe'
+        DEDUCT_BLOCKED = 'DEDUCT_BLOCKED', 'Blocked Stock Deduction'
+        REVERSE_BLOCKED = 'REVERSE_BLOCKED', 'Blocked Deduction Reversal'
+        DELETE_BLOCKED = 'DELETE_BLOCKED', 'Blocked Item Deletion'
+        VALIDATION_BLOCKED = 'VALIDATION_BLOCKED', 'Blocked Invalid Inventory Change'
 
     action_type = models.CharField(max_length=30, choices=ActionType.choices)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='inventory_audit_logs')
     target_label = models.CharField(max_length=180)
     summary = models.TextField()
+    # Snapshots captured at write time so role/position filters remain historically accurate.
+    actor_role = models.CharField(max_length=20, blank=True)
+    actor_job_position = models.CharField(max_length=80, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.actor_id:
+            if not self.actor_role:
+                self.actor_role = self.actor.role
+            if not self.actor_job_position:
+                self.actor_job_position = self.actor.job_position
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"[{self.created_at:%Y-%m-%d %H:%M}] {self.get_action_type_display()}: {self.target_label}"
