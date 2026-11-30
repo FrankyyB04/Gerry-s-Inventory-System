@@ -55,7 +55,11 @@ class BranchAccountAuthorizationMiddleware:
     def __call__(self, request):
         if request.user.is_authenticated:
             user = request.user
-            valid_roles = (AccountUser.Role.STORE_MANAGER, AccountUser.Role.STAFF)
+            valid_roles = (
+                AccountUser.Role.SYSTEM_ADMIN,
+                AccountUser.Role.STORE_MANAGER,
+                AccountUser.Role.STAFF,
+            )
             if not user.is_active or user.branch_name != 'SM City Lucena' or user.role not in valid_roles:
                 SecurityAuditLog.objects.create(
                     event_type=SecurityAuditLog.EventType.ACCESS_DENIED,

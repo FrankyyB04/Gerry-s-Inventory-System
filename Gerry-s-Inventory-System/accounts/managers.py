@@ -30,7 +30,7 @@ class AccountUserManager(BaseUserManager):
         return self._create_user(
             account_id=account_id,
             full_name=full_name,
-            role='STORE_MANAGER',
+            role='SYSTEM_ADMIN',
             job_position='System Administrator',
             password=password,
             **extra_fields,

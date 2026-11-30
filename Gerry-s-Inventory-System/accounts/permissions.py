@@ -16,6 +16,7 @@ from django.db.utils import OperationalError, ProgrammingError
 ROLE_GROUP_NAMES = {
     'STORE_MANAGER': 'Store Manager',
     'STAFF': 'Branch Staff',
+    'SYSTEM_ADMIN': 'System Administrator',
 }
 
 # Capability-level authorization matrix enforced by decorators and templates
@@ -44,6 +45,22 @@ ROLE_CAPABILITIES = {
         'view_recipes',
         'view_transactions',
     }),
+    # System administrators provision accounts and oversee branch analytics. They are
+    # granted the branch read/reporting capabilities plus account management, while
+    # inventory/recipe editing stays with the Store Manager role decorators.
+    'SYSTEM_ADMIN': frozenset({
+        'view_dashboard',
+        'view_system_analytics',
+        'manage_accounts',
+        'view_cost_analytics',
+        'view_inventory',
+        'calculate_orders',
+        'deduct_stock',
+        'reverse_deduction',
+        'view_recipes',
+        'view_transactions',
+        'view_security_audit',
+    }),
 }
 
 # Django model permission codenames mapped to each branch role group
@@ -65,6 +82,20 @@ ROLE_DJANGO_PERMISSIONS = {
         ('inventory', 'change_deductiontransaction'),
         ('inventory', 'view_deductionitem'),
         ('inventory', 'view_inventoryauditlog'),
+        ('accounts', 'view_securityauditlog'),
+    ],
+    'SYSTEM_ADMIN': [
+        ('inventory', 'view_department'),
+        ('inventory', 'view_ingredient'),
+        ('inventory', 'view_menucategory'),
+        ('inventory', 'view_dish'),
+        ('inventory', 'view_recipeingredient'),
+        ('inventory', 'view_deductiontransaction'),
+        ('inventory', 'view_deductionitem'),
+        ('inventory', 'view_inventoryauditlog'),
+        ('accounts', 'view_accountuser'),
+        ('accounts', 'add_accountuser'),
+        ('accounts', 'change_accountuser'),
         ('accounts', 'view_securityauditlog'),
     ],
     'STAFF': [
@@ -121,15 +152,15 @@ RBAC_POLICY_SUMMARY = [
     {
         'feature': 'Security Access Log & Account Provisioning',
         'manager': 'View Access Log (No Account Provisioning)',
-        'staff': 'Denied (Developer Admin Only)',
+        'staff': 'Denied (System Administrator only)',
     },
 ]
 
 
 def sync_role_groups_and_permissions():
     """
-    Creates or updates the 'Store Manager' and 'Branch Staff' Django Groups
-    with their exact model permission sets.
+    Creates or updates the Store Manager, Branch Staff and System Administrator
+    Django Groups with their exact model permission sets.
     """
     try:
         groups = {}

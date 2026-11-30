@@ -1,11 +1,13 @@
 from decimal import Decimal, InvalidOperation
 import json
+import uuid
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import capability_required, manager_required
@@ -30,8 +32,26 @@ from .services import (
 )
 
 
+def _queued_order_map(raw) -> dict[int, int]:
+    """Normalises the session order queue, ignoring any malformed entry."""
+    order_map = {}
+    if not isinstance(raw, dict):
+        return order_map
+    for dish_key, quantity in raw.items():
+        try:
+            dish_id = int(dish_key)
+            qty = int(quantity)
+        except (TypeError, ValueError):
+            continue
+        if qty > 0:
+            order_map[dish_id] = qty
+    return order_map
+
+
 def root_redirect_view(request):
     if request.user.is_authenticated:
+        if request.user.is_system_admin:
+            return redirect('system_admin:dashboard')
         return redirect('inventory:dashboard')
     return redirect('accounts:login')
 
@@ -45,6 +65,7 @@ def dashboard_view(request):
     - Filters Live Stock Health panel by department group.
     """
     kpis = compute_branch_kpis()
+    request._branch_kpis = kpis
     total_dishes = Dish.objects.filter(is_active=True).count()
     total_categories = MenuCategory.objects.count()
 
@@ -108,6 +129,7 @@ def inventory_list_view(request):
     - Store Manager sees Add/Edit/Delete controls; Staff gets read-only monitoring.
     """
     kpis = compute_branch_kpis()
+    request._branch_kpis = kpis
     search_q = request.GET.get('q', '').strip()
     dept_filter = request.GET.get('department', '').strip()
     status_filter = request.GET.get('status', '').strip()
@@ -235,15 +257,7 @@ def dish_orders_view(request):
     search_q = request.GET.get('q', '').strip()
     cat_filter = request.GET.get('category', '').strip()
 
-    queued_orders = request.session.get('queued_dish_orders', {})
-    order_map = {}
-    for k, v in queued_orders.items():
-        try:
-            qty = int(v)
-            if qty > 0:
-                order_map[int(k)] = qty
-        except (ValueError, TypeError):
-            continue
+    order_map = _queued_order_map(request.session.get('queued_dish_orders', {}))
 
     dishes_qs = Dish.objects.filter(is_active=True).select_related('category').prefetch_related(
         'recipe_ingredients__ingredient'
@@ -271,6 +285,8 @@ def dish_orders_view(request):
         'cat_filter': cat_filter,
         'calc': calc,
         'recent_transactions': recent_transactions,
+        # Fresh token per page render: a repeated submit of this page's form is idempotent.
+        'deduct_token': uuid.uuid4().hex,
     }
     return render(request, 'inventory/dish_orders.html', context)
 
@@ -288,7 +304,7 @@ def update_order_quantities_api(request):
         return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.'}, status=400)
 
     action = payload.get('action', 'set')
-    queued = {str(k): int(v) for k, v in request.session.get('queued_dish_orders', {}).items() if int(v) > 0}
+    queued = {str(k): v for k, v in _queued_order_map(request.session.get('queued_dish_orders', {})).items()}
 
     if action == 'clear':
         queued = {}
@@ -342,18 +358,13 @@ def deduct_ingredients_view(request):
     Process Flow P4 -> P5:
     Commits confirmed ingredient deduction atomically after re-checking stock sufficiency.
     """
-    queued = request.session.get('queued_dish_orders', {})
-    order_map = {}
-    for k, v in queued.items():
-        try:
-            qty = int(v)
-            if qty > 0:
-                order_map[int(k)] = qty
-        except (ValueError, TypeError):
-            continue
+    order_map = _queued_order_map(request.session.get('queued_dish_orders', {}))
+    deduct_token = (request.POST.get('deduct_token') or '').strip()
+    if len(deduct_token) != 32 or any(ch not in '0123456789abcdef' for ch in deduct_token):
+        deduct_token = None
 
     try:
-        txn = commit_ingredient_deduction(request.user, order_map)
+        txn = commit_ingredient_deduction(request.user, order_map, idempotency_key=deduct_token)
         request.session['queued_dish_orders'] = {}
         request.session.modified = True
         messages.success(
@@ -492,18 +503,109 @@ def recipe_update_view(request, dish_id: int):
     return redirect('inventory:menu_recipes')
 
 
+def _parse_date_param(value):
+    return parse_date(value) if value else None
+
+
+def _parse_decimal_param(value):
+    if not value:
+        return None
+    try:
+        return Decimal(value)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
 @capability_required('view_transactions')
 @require_GET
 def transactions_history_view(request):
     """
     Full view of stock deduction transactions, one-time reversals, and branch inventory audit logs.
-    Store Managers additionally view the Role Authorization Policy & Security Access Audit Log.
+    Supports filtering by reference/actor, status, date range and total ingredient cost.
+    Store Managers & System Administrators additionally view the RBAC matrix and security log.
     """
-    transactions = DeductionTransaction.objects.select_related('performed_by', 'reversed_by').prefetch_related('items')[:30]
-    audit_logs = InventoryAuditLog.objects.select_related('actor')[:40]
+    txn_q = request.GET.get('txn_q', '').strip()
+    txn_status = request.GET.get('txn_status', '').strip()
+    txn_from = request.GET.get('txn_from', '').strip()
+    txn_to = request.GET.get('txn_to', '').strip()
+    total_min = request.GET.get('total_min', '').strip()
+    total_max = request.GET.get('total_max', '').strip()
+
+    transactions = DeductionTransaction.objects.select_related(
+        'performed_by', 'reversed_by'
+    ).prefetch_related('items')
+
+    if txn_q:
+        transactions = transactions.filter(
+            Q(reference_code__icontains=txn_q)
+            | Q(performed_by__full_name__icontains=txn_q)
+            | Q(performed_by__account_id__icontains=txn_q)
+        )
+    if txn_status == 'COMPLETED':
+        transactions = transactions.filter(is_reversed=False)
+    elif txn_status == 'REVERSED':
+        transactions = transactions.filter(is_reversed=True)
+
+    parsed_from = _parse_date_param(txn_from)
+    parsed_to = _parse_date_param(txn_to)
+    if parsed_from:
+        transactions = transactions.filter(created_at__date__gte=parsed_from)
+    if parsed_to:
+        transactions = transactions.filter(created_at__date__lte=parsed_to)
+
+    parsed_min = _parse_decimal_param(total_min)
+    parsed_max = _parse_decimal_param(total_max)
+    if parsed_min is not None:
+        transactions = transactions.filter(total_ingredient_cost__gte=parsed_min)
+    if parsed_max is not None:
+        transactions = transactions.filter(total_ingredient_cost__lte=parsed_max)
+
+    transactions = transactions[:50]
+
+    audit_action = request.GET.get('audit_action', '').strip()
+    audit_q = request.GET.get('audit_q', '').strip()
+    audit_from = request.GET.get('audit_from', '').strip()
+    audit_to = request.GET.get('audit_to', '').strip()
+
+    audit_logs = InventoryAuditLog.objects.select_related('actor')
+    valid_actions = {choice for choice, _label in InventoryAuditLog.ActionType.choices}
+    if audit_action in valid_actions:
+        audit_logs = audit_logs.filter(action_type=audit_action)
+    else:
+        audit_action = ''
+    if audit_q:
+        audit_logs = audit_logs.filter(
+            Q(actor__full_name__icontains=audit_q)
+            | Q(actor__account_id__icontains=audit_q)
+            | Q(target_label__icontains=audit_q)
+            | Q(summary__icontains=audit_q)
+        )
+    parsed_audit_from = _parse_date_param(audit_from)
+    parsed_audit_to = _parse_date_param(audit_to)
+    if parsed_audit_from:
+        audit_logs = audit_logs.filter(created_at__date__gte=parsed_audit_from)
+    if parsed_audit_to:
+        audit_logs = audit_logs.filter(created_at__date__lte=parsed_audit_to)
+    audit_logs = audit_logs[:60]
 
     can_view_security = request.user.has_capability('view_security_audit')
-    security_logs = SecurityAuditLog.objects.select_related('user')[:30] if can_view_security else []
+    sec_event = request.GET.get('sec_event', '').strip()
+    sec_q = request.GET.get('sec_q', '').strip()
+    security_logs = []
+    if can_view_security:
+        security_logs = SecurityAuditLog.objects.select_related('user')
+        valid_events = {choice for choice, _label in SecurityAuditLog.EventType.choices}
+        if sec_event in valid_events:
+            security_logs = security_logs.filter(event_type=sec_event)
+        else:
+            sec_event = ''
+        if sec_q:
+            security_logs = security_logs.filter(
+                Q(account_id_attempted__icontains=sec_q)
+                | Q(detail__icontains=sec_q)
+                | Q(ip_address__icontains=sec_q)
+            )
+        security_logs = security_logs[:60]
 
     return render(request, 'inventory/transactions.html', {
         'active_nav': 'transactions',
@@ -513,6 +615,22 @@ def transactions_history_view(request):
         'can_view_security': can_view_security,
         'security_logs': security_logs,
         'rbac_policy_summary': RBAC_POLICY_SUMMARY if can_view_security else [],
+        'audit_action_choices': InventoryAuditLog.ActionType.choices,
+        'security_event_choices': SecurityAuditLog.EventType.choices,
+        'filters': {
+            'txn_q': txn_q,
+            'txn_status': txn_status,
+            'txn_from': txn_from,
+            'txn_to': txn_to,
+            'total_min': total_min,
+            'total_max': total_max,
+            'audit_action': audit_action,
+            'audit_q': audit_q,
+            'audit_from': audit_from,
+            'audit_to': audit_to,
+            'sec_event': sec_event,
+            'sec_q': sec_q,
+        },
     })
 
 

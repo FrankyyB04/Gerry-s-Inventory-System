@@ -1,6 +1,5 @@
 from django.contrib import admin
 from .models import (
-    DeductionItem,
     DeductionTransaction,
     Department,
     Dish,
@@ -45,7 +44,11 @@ class DishAdmin(admin.ModelAdmin):
 class DeductionTransactionAdmin(admin.ModelAdmin):
     list_display = ('reference_code', 'performed_by', 'total_dishes_count', 'total_ingredient_cost', 'status', 'created_at')
     list_filter = ('status', 'created_at')
-    readonly_fields = ('reference_code', 'performed_by', 'total_dishes_count', 'total_ingredient_cost', 'dish_orders_snapshot', 'created_at')
+    readonly_fields = (
+        'reference_code', 'idempotency_key', 'performed_by', 'total_dishes_count',
+        'total_ingredient_cost', 'dish_orders_snapshot', 'status', 'is_reversed',
+        'reversed_at', 'reversed_by', 'reversal_note', 'created_at',
+    )
 
 
 @admin.register(InventoryAuditLog)

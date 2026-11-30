@@ -12,6 +12,12 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        # Windows terminals default to cp1252, which cannot encode the peso sign used in
+        # the seeded summary below and would abort the seed (and therefore the test suite).
+        try:
+            self.stdout._out.reconfigure(encoding='utf-8', errors='replace')
+        except (AttributeError, ValueError):
+            pass
         self.stdout.write("Seeding Gerry's Grill SM City Lucena data...")
 
         # 0. Synchronize RBAC Django Groups & Model Permissions
@@ -19,10 +25,11 @@ class Command(BaseCommand):
 
         # 1. Provisioned Accounts (Business Rules 1, 2, 3: No public registration; Store Manager separated from Developer Admin)
         users_spec = [
-            ('DEV-ADMIN-001', 'System Developer Admin', AccountUser.Role.STORE_MANAGER, 'System Administrator', 'DevAdminLucena#2026', True),
+            ('DEV-ADMIN-001', 'System Developer Admin', AccountUser.Role.SYSTEM_ADMIN, 'System Administrator', 'DevAdminLucena#2026', True),
             ('MGR-LUC-001', 'Lovely Garcia', AccountUser.Role.STORE_MANAGER, 'Store Manager', 'ManagerLucena#2026', False),
             ('STF-LUC-001', 'Leian Villena', AccountUser.Role.STAFF, 'Kitchen Staff', 'StaffLucena#2026', False),
             ('STF-LUC-002', 'Marco Reyes', AccountUser.Role.STAFF, 'Bar Staff', 'BarStaffLucena#2026', False),
+            ('STF-LUC-003', 'Paolo Bautista', AccountUser.Role.STAFF, 'Inventory & Stock Clerk', 'GerrysClerk@2026', False),
         ]
         for acc_id, full_name, role, pos, pwd, is_dev_superuser in users_spec:
             user, created = AccountUser.objects.update_or_create(
@@ -556,5 +563,6 @@ class Command(BaseCommand):
                 )
 
         self.stdout.write(self.style.SUCCESS(
-            "Seeded SM City Lucena data successfully: 3 accounts, 9 departments, 97 ingredients (₱375,691.50), 21 categories, and 170 disclosed dish recipes."
+            f"Seeded SM City Lucena data successfully: {AccountUser.objects.count()} accounts, "
+            "9 departments, 97 ingredients (₱375,691.50), 21 categories, and 170 disclosed dish recipes."
         ))

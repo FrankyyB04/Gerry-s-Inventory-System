@@ -3,10 +3,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const collapseBtn = document.getElementById('sidebarCollapseBtn');
   const mobileBtn = document.getElementById('mobileMenuBtn');
 
-  if (localStorage.getItem(STORAGE_KEY) === '1' && window.innerWidth > 820) {
-    document.body.classList.add('sidebar-collapsed');
-  }
-
   if (collapseBtn) {
     collapseBtn.addEventListener('click', () => {
       document.body.classList.toggle('sidebar-collapsed');
@@ -28,7 +24,8 @@ document.addEventListener('DOMContentLoaded', () => {
     pwdToggle.addEventListener('click', () => {
       const isHidden = pwdInput.type === 'password';
       pwdInput.type = isHidden ? 'text' : 'password';
-      pwdToggle.textContent = isHidden ? 'Hide' : 'Show';
+      pwdToggle.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+      pwdToggle.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
     });
   }
 

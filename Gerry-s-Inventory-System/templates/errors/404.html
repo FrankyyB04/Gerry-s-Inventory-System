@@ -7,11 +7,11 @@
   <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
 </head>
-<body style="display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px;">
-  <div class="panel-card" style="max-width:480px; text-align:center;">
+<body class="error-page">
+  <div class="panel-card error-card">
     <p class="page-eyebrow">HTTP 404 · PAGE NOT FOUND</p>
-    <h1 class="page-title" style="font-size:24px;">Resource Not Found</h1>
-    <p class="page-subtitle" style="margin-bottom:20px;">
+    <h1 class="page-title error-title">Resource Not Found</h1>
+    <p class="page-subtitle error-detail">
       The requested page or inventory record could not be found in the SM City Lucena workspace.
     </p>
     <a href="{% url 'inventory:dashboard' %}" class="btn btn-primary">Return to Dashboard</a>

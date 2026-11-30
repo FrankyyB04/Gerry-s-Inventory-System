@@ -7,9 +7,16 @@ def branch_workspace_context(request):
     if not request.user.is_authenticated:
         return {}
 
-    kpis = compute_branch_kpis()
+    kpis = getattr(request, '_branch_kpis', None)
+    if kpis is None:
+        kpis = compute_branch_kpis()
+        request._branch_kpis = kpis
+
     queued_orders = request.session.get('queued_dish_orders', {})
-    queued_orders_count = sum(int(v) for v in queued_orders.values() if int(v) > 0)
+    try:
+        queued_orders_count = sum(int(v) for v in queued_orders.values() if int(v) > 0)
+    except (TypeError, ValueError):
+        queued_orders_count = 0
 
     return {
         'branch_alert_count': kpis['alert_count'],

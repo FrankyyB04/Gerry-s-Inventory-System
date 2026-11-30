@@ -1,10 +1,11 @@
+import json
 from decimal import Decimal
 from django.core.management import call_command
 from django.test import Client, TestCase
 from django.urls import reverse
 
 from accounts.models import AccountUser, SecurityAuditLog
-from inventory.models import DeductionTransaction, Dish, Ingredient
+from inventory.models import DeductionTransaction, Dish, Ingredient, InventoryAuditLog
 from inventory.services import (
     InventoryOperationError,
     calculate_dish_order_requirements,
@@ -33,6 +34,42 @@ class GerrysLucenaAcceptanceTests(TestCase):
         self.assertEqual(calc['total_dish_orders'], 4)
         self.assertEqual(calc['total_ingredient_cost'], Decimal('418.56'))
         self.assertTrue(calc['all_sufficient'])
+
+    def test_duplicate_confirm_submit_deducts_stock_only_once(self):
+        staff = AccountUser.objects.get(account_id='STF-LUC-001')
+        sisig = Dish.objects.get(name='Sizzling Sisig')
+        pork_mask = Ingredient.objects.get(item_code='LUC-MT-02')
+        initial_stock = pork_mask.stock_on_hand
+        token = 'f' * 32
+
+        first = commit_ingredient_deduction(staff, {sisig.id: 1}, idempotency_key=token)
+        second = commit_ingredient_deduction(staff, {sisig.id: 1}, idempotency_key=token)
+
+        self.assertEqual(first.id, second.id)
+        self.assertEqual(DeductionTransaction.objects.count(), 1)
+        pork_mask.refresh_from_db()
+        self.assertEqual(pork_mask.stock_on_hand, initial_stock - Decimal('0.300'))
+
+        # Another account cannot replay a token to read or reuse someone else's transaction.
+        bar_staff = AccountUser.objects.get(account_id='STF-LUC-002')
+        with self.assertRaises(InventoryOperationError):
+            commit_ingredient_deduction(bar_staff, {sisig.id: 1}, idempotency_key=token)
+
+    def test_confirm_form_token_survives_double_post(self):
+        client = Client()
+        client.force_login(AccountUser.objects.get(account_id='STF-LUC-001'))
+        sisig = Dish.objects.get(name='Sizzling Sisig')
+        token = 'a' * 32
+
+        client.post(
+            reverse('inventory:update_order_quantities_api'),
+            data=json.dumps({'action': 'set', 'dish_id': sisig.id, 'quantity': 1}),
+            content_type='application/json',
+        )
+        client.post(reverse('inventory:deduct_ingredients'), {'deduct_token': token})
+        client.post(reverse('inventory:deduct_ingredients'), {'deduct_token': token})
+
+        self.assertEqual(DeductionTransaction.objects.count(), 1)
 
     def test_atomic_deduction_and_one_time_reversal(self):
         staff = AccountUser.objects.get(account_id='STF-LUC-001')
@@ -156,3 +193,138 @@ class GerrysLucenaAcceptanceTests(TestCase):
         resp = client.get(reverse('inventory:dashboard'))
         self.assertEqual(resp.status_code, 302)
         self.assertIn('/accounts/login/', resp['Location'])
+
+    def test_system_admin_area_is_restricted_to_system_admin(self):
+        client = Client()
+        client.force_login(AccountUser.objects.get(account_id='MGR-LUC-001'))
+
+        self.assertEqual(client.get(reverse('system_admin:dashboard')).status_code, 403)
+        self.assertEqual(client.get(reverse('system_admin:accounts')).status_code, 403)
+
+        admin = AccountUser.objects.get(account_id='DEV-ADMIN-001')
+        self.assertTrue(admin.is_system_admin)
+        client.force_login(admin)
+        resp = client.get(reverse('system_admin:dashboard'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['transaction_total'], 0)
+
+    def test_system_admin_provisions_account_and_new_staff_can_sign_in(self):
+        client = Client()
+        client.force_login(AccountUser.objects.get(account_id='DEV-ADMIN-001'))
+
+        resp = client.post(reverse('system_admin:account_create'), {
+            'account_id': 'STF-LUC-004',
+            'full_name': 'Verification Staff',
+            'role': AccountUser.Role.STAFF,
+            'job_position': 'Kitchen Staff',
+            'password': 'Verifier#Lucena2026',
+            'is_active': 'on',
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        created = AccountUser.objects.get(account_id='STF-LUC-004')
+        self.assertEqual(created.role, AccountUser.Role.STAFF)
+        self.assertTrue(created.check_password('Verifier#Lucena2026'))
+        self.assertTrue(
+            SecurityAuditLog.objects.filter(
+                event_type=SecurityAuditLog.EventType.ACCOUNT_PROVISIONED,
+                account_id_attempted='DEV-ADMIN-001',
+            ).exists()
+        )
+
+        staff_client = Client()
+        self.assertTrue(staff_client.login(username='STF-LUC-004', password='Verifier#Lucena2026'))
+        self.assertEqual(staff_client.get(reverse('inventory:dashboard')).status_code, 200)
+
+    def test_insufficient_stock_blocks_the_whole_deduction(self):
+        staff = AccountUser.objects.get(account_id='STF-LUC-001')
+        sisig = Dish.objects.get(name='Sizzling Sisig')
+        before = {i.item_code: i.stock_on_hand for i in Ingredient.objects.all()}
+
+        with self.assertRaises(InventoryOperationError):
+            commit_ingredient_deduction(staff, {sisig.id: 999})
+
+        self.assertEqual(DeductionTransaction.objects.count(), 0)
+        self.assertEqual({i.item_code: i.stock_on_hand for i in Ingredient.objects.all()}, before)
+
+    def test_manager_can_add_edit_and_delete_ingredient_with_audit(self):
+        manager = AccountUser.objects.get(account_id='MGR-LUC-001')
+        client = Client()
+        client.force_login(manager)
+
+        client.post(reverse('inventory:ingredient_create'), {
+            'item_code': 'luc-tst-01',
+            'name': 'Test Calamansi',
+            'department': Ingredient.objects.first().department_id,
+            'unit': 'KG',
+            'stock_on_hand': '5',
+            'minimum_par': '2',
+            'average_price': '30',
+        })
+        item = Ingredient.objects.get(item_code='LUC-TST-01')
+        self.assertEqual(item.unit, 'kg')
+        self.assertTrue(InventoryAuditLog.objects.filter(action_type=InventoryAuditLog.ActionType.ADD_ITEM, target_label__contains='LUC-TST-01').exists())
+
+        client.post(reverse('inventory:ingredient_edit', args=[item.id]), {
+            'item_code': 'LUC-TST-01',
+            'name': 'Test Calamansi',
+            'department': item.department_id,
+            'unit': 'kg',
+            'stock_on_hand': '9.5',
+            'minimum_par': '2',
+            'average_price': '32',
+        })
+        item.refresh_from_db()
+        self.assertEqual(item.stock_on_hand, Decimal('9.500'))
+        self.assertTrue(InventoryAuditLog.objects.filter(action_type=InventoryAuditLog.ActionType.EDIT_ITEM, target_label__contains='LUC-TST-01').exists())
+
+        client.post(reverse('inventory:ingredient_delete', args=[item.id]))
+        self.assertFalse(Ingredient.objects.filter(item_code='LUC-TST-01').exists())
+        self.assertTrue(InventoryAuditLog.objects.filter(action_type=InventoryAuditLog.ActionType.DELETE_ITEM, target_label__contains='LUC-TST-01').exists())
+
+    def test_deduction_flow_shows_success_toast_and_clears_the_order_queue(self):
+        client = Client()
+        client.force_login(AccountUser.objects.get(account_id='STF-LUC-001'))
+        sisig = Dish.objects.get(name='Sizzling Sisig')
+
+        client.post(
+            reverse('inventory:update_order_quantities_api'),
+            data=json.dumps({'action': 'set', 'dish_id': sisig.id, 'quantity': 2}),
+            content_type='application/json',
+        )
+        resp = client.post(reverse('inventory:deduct_ingredients'), {'deduct_token': 'b' * 32}, follow=True)
+
+        self.assertContains(resp, 'Stock deducted successfully')
+        self.assertEqual(client.session.get('queued_dish_orders'), {})
+        self.assertEqual(DeductionTransaction.objects.count(), 1)
+
+    def test_system_admin_login_lands_on_the_analytics_dashboard(self):
+        client = Client()
+        resp = client.post(reverse('accounts:login'), {
+            'account_id': 'DEV-ADMIN-001',
+            'password': 'DevAdminLucena#2026',
+        })
+        self.assertRedirects(resp, reverse('system_admin:dashboard'))
+
+    def test_transaction_filters_by_status_and_total_cost_range(self):
+        manager = AccountUser.objects.get(account_id='MGR-LUC-001')
+        sisig = Dish.objects.get(name='Sizzling Sisig')
+
+        completed = commit_ingredient_deduction(manager, {sisig.id: 1})
+        reversed_txn = commit_ingredient_deduction(manager, {sisig.id: 2})
+        reverse_deduction_transaction(manager, reversed_txn.id, reason='Filter coverage test')
+
+        client = Client()
+        client.force_login(manager)
+
+        resp = client.get(reverse('inventory:transactions'), {'txn_status': 'REVERSED'})
+        self.assertEqual(list(resp.context['transactions']), [reversed_txn])
+
+        resp = client.get(reverse('inventory:transactions'), {'txn_q': completed.reference_code})
+        self.assertEqual(list(resp.context['transactions']), [completed])
+
+        resp = client.get(reverse('inventory:transactions'), {'total_min': '1.00', 'total_max': '105.00'})
+        self.assertEqual(list(resp.context['transactions']), [completed])
+
+        resp = client.get(reverse('inventory:transactions'), {'total_min': '900.00'})
+        self.assertEqual(list(resp.context['transactions']), [])

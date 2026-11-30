@@ -1,6 +1,9 @@
+import os
+
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.core.validators import RegexValidator
 from django.db import models
+from django.urls import reverse
 from django.utils import timezone
 
 from .managers import AccountUserManager
@@ -19,6 +22,7 @@ class AccountUser(AbstractBaseUser, PermissionsMixin):
     Public registration is disabled by business rule; accounts are created by system administrators.
     """
     class Role(models.TextChoices):
+        SYSTEM_ADMIN = 'SYSTEM_ADMIN', 'System Administrator'
         STORE_MANAGER = 'STORE_MANAGER', 'Store Manager'
         STAFF = 'STAFF', 'Staff'
 
@@ -34,6 +38,12 @@ class AccountUser(AbstractBaseUser, PermissionsMixin):
         max_length=80,
         default='Kitchen Staff',
         help_text='Displayed for identification only (e.g., Store Manager, Kitchen Staff, Bar Staff).'
+    )
+    avatar = models.ImageField(
+        upload_to='avatars/',
+        null=True,
+        blank=True,
+        help_text='Square profile photo, validated and re-encoded by the server.'
     )
     branch_name = models.CharField(max_length=100, default='SM City Lucena', editable=False)
     is_active = models.BooleanField(default=True)
@@ -65,6 +75,26 @@ class AccountUser(AbstractBaseUser, PermissionsMixin):
         if not self.is_superuser:
             self.is_staff = False
         super().save(*args, **kwargs)
+
+    @property
+    def avatar_url(self) -> str:
+        """
+        URL of the stored profile picture, or '' when the account has none.
+        Checks the file really exists, so a deleted or unreadable file always falls back
+        to the default avatar instead of rendering a broken image.
+        """
+        if not self.avatar:
+            return ''
+        try:
+            if not self.avatar.storage.exists(self.avatar.name):
+                return ''
+        except Exception:
+            return ''
+        return f"{reverse('accounts:avatar_file')}?v={os.path.basename(self.avatar.name)}"
+
+    @property
+    def is_system_admin(self) -> bool:
+        return self.role == self.Role.SYSTEM_ADMIN or self.is_superuser
 
     @property
     def is_store_manager(self) -> bool:
@@ -104,6 +134,7 @@ class LoginAttemptTracker(models.Model):
 class SecurityAuditLog(models.Model):
     """Immutable security log for authentication and authorization events."""
     class EventType(models.TextChoices):
+        ACCOUNT_PROVISIONED = 'ACCOUNT_PROVISIONED', 'Account Provisioned / Updated'
         LOGIN_SUCCESS = 'LOGIN_SUCCESS', 'Login Success'
         LOGIN_FAILED = 'LOGIN_FAILED', 'Login Failed'
         LOGIN_LOCKED = 'LOGIN_LOCKED', 'Account/IP Lockout'

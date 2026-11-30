@@ -112,8 +112,8 @@
         </div>
       </div>
 
-      <form method="get" action="{% url 'inventory:dashboard' %}" style="display:flex; gap:8px;">
-        <select name="live_dept" class="select-input" style="flex:1;" aria-label="Filter live stock department">
+      <form method="get" action="{% url 'inventory:dashboard' %}" class="filter-form">
+        <select name="live_dept" class="select-input" aria-label="Filter live stock department">
           <option value="meat_seafood" {% if live_filter == 'meat_seafood' %}selected{% endif %}>All live stock (meat, poultry &amp; seafood)</option>
           <option value="all" {% if live_filter == 'all' %}selected{% endif %}>All branch departments ({{ kpis.total_items }} items)</option>
           {% for dept in departments %}
@@ -142,16 +142,16 @@
           </div>
           <div class="progress-track">
             {% if item.stock_status == 'OUT_OF_STOCK' %}
-              <div class="progress-fill-critical" style="width: 0%;"></div>
+              <div class="progress-fill-critical" data-bar-pct="0"></div>
             {% elif item.stock_status == 'RUNNING_OUT' %}
-              <div class="progress-fill-warning" style="width: {{ item.par_percentage }}%;"></div>
+              <div class="progress-fill-warning" data-bar-pct="{{ item.par_percentage }}"></div>
             {% else %}
-              <div class="progress-fill-positive" style="width: {{ item.par_percentage }}%;"></div>
+              <div class="progress-fill-positive" data-bar-pct="{{ item.par_percentage }}"></div>
             {% endif %}
           </div>
         </div>
         {% empty %}
-        <p style="color:var(--text-secondary); font-size:13px;">No stock items found for this filter.</p>
+        <p class="u-muted u-fs-13">No stock items found for this filter.</p>
         {% endfor %}
       </div>
 
@@ -191,24 +191,24 @@
       </div>
 
       <div>
-        <div style="display:flex; justify-content:space-between; font-size:12px;">
-          <span style="color:var(--text-secondary);">Overall branch stock readiness</span>
-          <strong style="color:var(--status-positive-text);">{{ kpis.healthy_pct }}% healthy stock</strong>
+        <div class="u-flex-between u-fs-12">
+          <span class="u-muted">Overall branch stock readiness</span>
+          <strong class="u-positive">{{ kpis.healthy_pct }}% healthy stock</strong>
         </div>
         <div class="readiness-bar">
-          <div class="readiness-seg-healthy" style="width: {{ kpis.healthy_pct }}%;"></div>
-          <div class="readiness-seg-warning" style="width: {{ kpis.running_out_pct }}%;"></div>
-          <div class="readiness-seg-critical" style="width: {{ kpis.out_of_stock_pct }}%;"></div>
+          <div class="readiness-seg-healthy" data-bar-pct="{{ kpis.healthy_pct }}"></div>
+          <div class="readiness-seg-warning" data-bar-pct="{{ kpis.running_out_pct }}"></div>
+          <div class="readiness-seg-critical" data-bar-pct="{{ kpis.out_of_stock_pct }}"></div>
         </div>
       </div>
 
-      <div style="font-size:13px; font-weight:600; margin-bottom:10px;">Top 4 highest-value stock items on hand</div>
+      <div class="u-fs-13 u-fw-600 u-mb-10">Top 4 highest-value stock items on hand</div>
       <div class="top-value-list">
         {% for top_item in kpis.top_value_items %}
         <div class="top-value-row">
           <div>
-            <div style="font-weight:600;">{{ top_item.name }}</div>
-            <div style="font-size:11px; color:var(--text-secondary);">{{ top_item.display_stock_qty }} {{ top_item.unit }} on hand</div>
+            <div class="u-fw-600">{{ top_item.name }}</div>
+            <div class="u-fs-11 u-muted">{{ top_item.display_stock_qty }} {{ top_item.unit }} on hand</div>
           </div>
           <strong>&#8369;{{ top_item.total_stock_value|floatformat:2|intcomma }}</strong>
         </div>
@@ -235,14 +235,14 @@
             <strong>&#8369;{{ dept.value|floatformat:2|intcomma }}</strong>
           </div>
           <div class="progress-track">
-            <div class="dept-bar-fill" style="width: {{ dept.bar_pct }}%;"></div>
+            <div class="dept-bar-fill" data-bar-pct="{{ dept.bar_pct }}"></div>
           </div>
         </div>
         {% endfor %}
       </div>
 
-      <div class="panel-footer-row" style="margin-top:18px;">
-        <span>9 storage departments synced</span>
+      <div class="panel-footer-row u-mt-18">
+        <span>{{ kpis.departments_breakdown|length }} storage departments synced</span>
         <a href="{% url 'inventory:inventory_list' %}" class="text-link-crimson">Open full inventory &rarr;</a>
       </div>
     </section>
@@ -256,10 +256,10 @@
         <span class="status-pill status-pill-critical">{{ kpis.alert_count }}</span>
       </div>
 
-      <div class="live-stock-list" style="margin-top:4px;">
+      <div class="live-stock-list u-mt-4">
         {% for alert_item in kpis.alert_items|slice:":6" %}
-        <div class="live-stock-row {% if alert_item.stock_status == 'OUT_OF_STOCK' %}is-critical{% endif %}" style="padding:10px 12px;">
-          <div class="live-stock-row-top" style="margin-bottom:2px;">
+        <div class="live-stock-row {% if alert_item.stock_status == 'OUT_OF_STOCK' %}is-critical{% endif %} u-pad-10-12">
+          <div class="live-stock-row-top u-mb-2">
             <span class="live-stock-name">{{ alert_item.name }}</span>
             {% if alert_item.stock_status == 'OUT_OF_STOCK' %}
               <span class="status-pill status-pill-critical">Out of stock</span>
@@ -267,12 +267,12 @@
               <span class="status-pill status-pill-warning">Running out</span>
             {% endif %}
           </div>
-          <div style="font-size:12px; color:var(--text-secondary);">
+          <div class="u-fs-12 u-muted">
             On hand: <strong>{{ alert_item.display_stock_qty }} {{ alert_item.unit }}</strong> &middot; Min. par: {{ alert_item.display_min_par }} {{ alert_item.unit }}
           </div>
         </div>
         {% empty %}
-        <p style="font-size:13px; color:var(--text-secondary);">All items are currently above minimum par.</p>
+        <p class="u-fs-13 u-muted">All items are currently above minimum par.</p>
         {% endfor %}
       </div>
 

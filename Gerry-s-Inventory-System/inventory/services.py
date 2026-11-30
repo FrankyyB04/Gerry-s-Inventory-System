@@ -5,7 +5,7 @@ atomic stock deductions, and one-time transaction reversals.
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 import uuid
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import (
@@ -191,13 +191,23 @@ def calculate_dish_order_requirements(order_map: dict[int, int]):
 
 
 @transaction.atomic
-def commit_ingredient_deduction(user, order_map: dict[int, int]) -> DeductionTransaction:
+def commit_ingredient_deduction(user, order_map: dict[int, int], idempotency_key: str | None = None) -> DeductionTransaction:
     """
     Business Rules 8, 9, 10 & Acceptance Checklist:
     - Revalidates latest stock under database row locks (select_for_update).
     - Atomic transaction: blocks entire deduction if any ingredient has insufficient stock.
     - Creates immutable DeductionTransaction & DeductionItem records + InventoryAuditLog.
+    - An idempotency key makes a repeated confirm submit return the original transaction
+      instead of deducting the same stock a second time.
     """
+    key = (idempotency_key or '').strip()[:64] or None
+    if key:
+        replay = DeductionTransaction.objects.filter(idempotency_key=key).first()
+        if replay is not None:
+            if replay.performed_by_id != user.id:
+                raise InventoryOperationError("This deduction request has already been processed.")
+            return replay
+
     calc = calculate_dish_order_requirements(order_map)
     if not calc['has_orders'] or not calc['requirements']:
         raise InventoryOperationError("No dish orders selected. Enter at least 1 dish order before deducting stock.")
@@ -221,15 +231,24 @@ def commit_ingredient_deduction(user, order_map: dict[int, int]) -> DeductionTra
         )
 
     ref_code = f"TXN-{timezone.localtime().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
-    txn = DeductionTransaction.objects.create(
-        reference_code=ref_code,
-        performed_by=user,
-        total_dishes_count=calc['total_dish_orders'],
-        total_ingredient_cost=calc['total_ingredient_cost'],
-        dish_orders_snapshot=calc['selected_dishes'],
-        status=DeductionTransaction.Status.COMPLETED,
-        is_reversed=False,
-    )
+    try:
+        # Savepoint so a concurrent duplicate submit rolls back only this insert.
+        with transaction.atomic():
+            txn = DeductionTransaction.objects.create(
+                reference_code=ref_code,
+                idempotency_key=key,
+                performed_by=user,
+                total_dishes_count=calc['total_dish_orders'],
+                total_ingredient_cost=calc['total_ingredient_cost'],
+                dish_orders_snapshot=calc['selected_dishes'],
+                status=DeductionTransaction.Status.COMPLETED,
+                is_reversed=False,
+            )
+    except IntegrityError:
+        replay = DeductionTransaction.objects.filter(idempotency_key=key).first() if key else None
+        if replay is not None and replay.performed_by_id == user.id:
+            return replay
+        raise InventoryOperationError("This deduction request has already been processed.")
 
     for req in calc['requirements']:
         ing = locked_ingredients[req['ingredient_id']]

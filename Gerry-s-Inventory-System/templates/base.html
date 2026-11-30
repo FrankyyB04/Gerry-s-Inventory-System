@@ -13,14 +13,14 @@
   {% block extra_css %}{% endblock %}
 </head>
 <body>
+  <script src="{% static 'js/sidebar-init.js' %}"></script>
   <div class="app-shell">
-    <!-- Fixed Collapsible Left Sidebar -->
     <aside class="sidebar" id="appSidebar" aria-label="Primary Workspace Navigation">
       <div class="sidebar-top-section">
         <div class="sidebar-brand-row">
           <a href="{% url 'inventory:dashboard' %}" class="sidebar-brand-plate" title="Gerry's Grill SM City Lucena">
-            <!-- PLACEHOLDER IMAGE: Replace static/images/placeholders/brand-logo-placeholder.svg with your chosen brand logo -->
             <img src="{% static 'images/Gerrys Grill Logo whitebg.png' %}" alt="Gerry's Grill Logo" class="sidebar-brand-img">
+            <img src="{% static 'images/Gerrys-Grill-circle-logo.png' %}" alt="Gerry's Grill Logo" class="sidebar-brand-img sidebar-brand-img-circle">
           </a>
           <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Collapse or expand sidebar" aria-label="Collapse or expand sidebar">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -42,7 +42,9 @@
             </svg>
           </div>
         </div>
+      </div>
 
+      <div class="sidebar-nav-scroll">
         <div>
           <div class="sidebar-section-label">WORKSPACE</div>
           <nav class="sidebar-nav-list">
@@ -105,6 +107,35 @@
             </a>
           </nav>
         </div>
+
+        {% if request.user.is_system_admin %}
+        <div>
+          <div class="sidebar-section-label">SYSTEM ADMINISTRATION</div>
+          <nav class="sidebar-nav-list">
+            <a href="{% url 'system_admin:dashboard' %}" class="sidebar-nav-item {% if active_nav == 'system_admin' %}is-active{% endif %}" title="System analytics">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 3v18h18"></path>
+                  <path d="M7 14l3-4 3 3 4-6"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">System analytics</span>
+              </span>
+            </a>
+
+            <a href="{% url 'system_admin:accounts' %}" class="sidebar-nav-item {% if active_nav == 'accounts_admin' %}is-active{% endif %}" title="Staff accounts">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">Staff accounts</span>
+              </span>
+            </a>
+          </nav>
+        </div>
+        {% endif %}
       </div>
 
       <div class="sidebar-bottom-section">
@@ -137,7 +168,6 @@
       </div>
     </aside>
 
-    <!-- Fixed 80px Topbar -->
     <header class="topbar">
       <div class="topbar-left">
         <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu">
@@ -172,14 +202,14 @@
           <div class="notif-popover" id="notifPopover" role="region" aria-label="Stock alerts">
             <div class="notif-popover-header">
               <span class="notif-popover-title">Stock Alerts ({{ branch_alert_count }})</span>
-              <a href="{% url 'inventory:inventory_list' %}?status=RUNNING_OUT" class="text-link-crimson" style="font-size:12px;">View all</a>
+              <a href="{% url 'inventory:inventory_list' %}?status=RUNNING_OUT" class="text-link-crimson notif-view-all">View all</a>
             </div>
             <div class="notif-list">
               {% for item in branch_alert_items %}
               <div class="notif-item">
                 <div>
                   <strong>{{ item.name }}</strong><br>
-                  <span style="color:var(--text-secondary);">On hand: {{ item.display_stock_qty }} {{ item.unit }} / Par: {{ item.display_min_par }} {{ item.unit }}</span>
+                  <span class="notif-item-meta">On hand: {{ item.display_stock_qty }} {{ item.unit }} / Par: {{ item.display_min_par }} {{ item.unit }}</span>
                 </div>
                 {% if item.stock_status == 'OUT_OF_STOCK' %}
                 <span class="status-pill status-pill-critical">Out of stock</span>
@@ -188,32 +218,89 @@
                 {% endif %}
               </div>
               {% empty %}
-              <div style="font-size:12px; color:var(--text-secondary); padding:8px;">All SM City Lucena stock items are healthy.</div>
+              <div class="notif-empty">All SM City Lucena stock items are healthy.</div>
               {% endfor %}
             </div>
           </div>
         </div>
 
-        <!-- User Profile Chip -->
-        <div class="user-chip">
-          <!-- PLACEHOLDER IMAGE: Replace static/images/placeholders/avatar-placeholder.svg with employee profile photo -->
-          <img src="{% static 'images/placeholders/avatar-placeholder.svg' %}" alt="{{ request.user.full_name }}" class="user-avatar-img">
-          <div class="user-chip-meta">
-            <span class="user-chip-name">{{ request.user.full_name }}</span>
-            <span class="user-chip-pos">{{ request.user.job_position }}</span>
+        <div class="account-menu-wrapper">
+          <button type="button" class="user-chip" id="accountMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="accountMenuPopover" title="Account menu">
+            {% if request.user.avatar_url %}
+            <img src="{{ request.user.avatar_url }}" alt="" class="user-avatar-img">
+            {% else %}
+            <img src="{% static 'images/placeholders/avatar-placeholder.svg' %}" alt="" class="user-avatar-img">
+            {% endif %}
+            <span class="user-chip-meta">
+              <span class="user-chip-name">{{ request.user.full_name }}</span>
+              <span class="user-chip-pos">{{ request.user.job_position }}</span>
+            </span>
+            <svg class="user-chip-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <div class="account-popover" id="accountMenuPopover" role="menu" aria-label="Account menu">
+            <div class="account-popover-head">
+              {% if request.user.avatar_url %}
+              <img src="{{ request.user.avatar_url }}" alt="" class="account-popover-avatar">
+              {% else %}
+              <img src="{% static 'images/placeholders/avatar-placeholder.svg' %}" alt="" class="account-popover-avatar">
+              {% endif %}
+              <div>
+                <div class="account-popover-name">{{ request.user.full_name }}</div>
+                <div class="account-popover-meta">{{ request.user.account_id }} · {{ request.user.get_role_display }}</div>
+              </div>
+            </div>
+
+            <button type="button" class="account-menu-item" id="openAvatarModalBtn" role="menuitem">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+              </svg>
+              Change profile picture
+            </button>
+
+            {% if request.user.avatar %}
+            <form method="post" action="{% url 'accounts:avatar_remove' %}" class="account-menu-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="account-menu-item account-menu-item-danger" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                  <path d="M10 11v6"></path>
+                  <path d="M14 11v6"></path>
+                </svg>
+                Remove picture
+              </button>
+            </form>
+            {% endif %}
+
+            <form method="post" action="{% url 'accounts:logout' %}" class="account-menu-form">
+              {% csrf_token %}
+              <button type="submit" class="account-menu-item account-menu-item-danger" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                  <polyline points="16 17 21 12 16 7"></polyline>
+                  <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+                Log out
+              </button>
+            </form>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- Main Independently Scrolling Region -->
     <main class="main-viewport">
       <div class="main-container">
         {% if messages %}
-        <div class="flash-stack" role="status">
+        <div class="toast-stack" id="toastStack" role="status" aria-live="polite">
           {% for message in messages %}
-          <div class="flash-banner flash-{{ message.tags|default:'info' }}">
-            <span>{{ message }}</span>
+          <div class="toast toast-{{ message.tags|default:'info' }}" data-toast>
+            <span class="toast-text">{{ message }}</span>
+            <button type="button" class="toast-close" data-dismiss-toast aria-label="Dismiss notification">&times;</button>
           </div>
           {% endfor %}
         </div>
@@ -229,8 +316,52 @@
     </main>
   </div>
 
+  <!-- Profile picture modal: the browser crop is a preview, the server re-validates the upload -->
+  <div class="modal-backdrop" id="avatarModal" role="dialog" aria-modal="true" aria-labelledby="avatarModalTitle">
+    <div class="modal-dialog avatar-modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="avatarModalTitle">Change profile picture</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="avatarModal" aria-label="Close">&times;</button>
+      </div>
+      <form class="modal-form" id="avatarUploadForm" method="post" action="{% url 'accounts:avatar_update' %}" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div class="modal-body">
+          <div class="avatar-error" id="avatarModalError" role="alert"></div>
+
+          <div class="avatar-dropzone" id="avatarDropzone">
+            <span class="avatar-dropzone-title">Drop an image here</span>
+            <span class="avatar-dropzone-hint">JPG, PNG or WebP · large photos are cropped to fit</span>
+            <button type="button" class="btn btn-primary" id="avatarPickBtn">Choose image</button>
+            <input type="file" id="avatarFileInput" class="avatar-file-input" accept="image/jpeg,image/png,image/webp">
+          </div>
+
+          <div class="avatar-stage" id="avatarStage">
+            <div class="avatar-crop-frame" id="avatarCropFrame" tabindex="0" role="img" aria-label="Photo crop preview">
+              <canvas class="avatar-crop-canvas" id="avatarCropCanvas" width="600" height="600"></canvas>
+            </div>
+            <p class="avatar-hint">Drag the photo to reposition it, then zoom in or out.</p>
+            <div class="avatar-zoom-row">
+              <span class="avatar-zoom-label">Zoom</span>
+              <input type="range" id="avatarZoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom the profile photo">
+              <span class="avatar-zoom-value" id="avatarZoomValue">100%</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="avatarModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="avatarSaveBtn" disabled>Save photo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="{% static 'js/sidebar.js' %}" defer></script>
   <script src="{% static 'js/notifications.js' %}" defer></script>
+  <script src="{% static 'js/bars.js' %}" defer></script>
+  <script src="{% static 'js/modals.js' %}" defer></script>
+  <script src="{% static 'js/toasts.js' %}" defer></script>
+  <script src="{% static 'js/avatar.js' %}" defer></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

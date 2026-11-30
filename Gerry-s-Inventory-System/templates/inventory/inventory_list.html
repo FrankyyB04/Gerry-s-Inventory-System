@@ -138,7 +138,7 @@
           </tr>
           {% empty %}
           <tr>
-            <td colspan="{% if request.user.is_store_manager %}9{% else %}8{% endif %}" style="text-align:center; padding:32px; color:var(--text-secondary);">
+            <td colspan="{% if request.user.is_store_manager %}9{% else %}8{% endif %}" class="u-center-cell u-pad-32">
               No ingredients matched your current search or filter criteria.
             </td>
           </tr>
@@ -292,10 +292,10 @@
       <form method="post" id="deleteItemForm" action="">
         {% csrf_token %}
         <div class="modal-body">
-          <p style="margin:0; font-size:14px;">
+          <p class="u-m-0 u-fs-14">
             Are you sure you want to permanently remove <strong id="deleteItemNameLabel"></strong> from the SM City Lucena stockroom?
           </p>
-          <p style="margin:0; font-size:12px; color:var(--text-secondary);">
+          <p class="u-m-0 u-fs-12 u-muted">
             Note: Items referenced by active disclosed recipes or historical deduction logs are protected from deletion.
           </p>
         </div>

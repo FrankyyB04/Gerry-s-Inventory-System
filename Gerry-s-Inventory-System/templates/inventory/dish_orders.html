@@ -21,16 +21,16 @@
     <div class="calculator-grid">
       <!-- Left Panel: 1. Select dishes & quantities -->
       <section class="panel-card">
-        <div class="panel-header" style="margin-bottom:12px;">
+        <div class="panel-header u-mb-12">
           <div>
             <h2 class="panel-title">1. Select dishes &amp; quantities</h2>
             <p class="panel-desc">Enter the number of orders needed for each dish.</p>
           </div>
         </div>
 
-        <form method="get" action="{% url 'inventory:dish_orders' %}" style="display:flex; gap:10px; flex-wrap:wrap;">
-          <input type="text" name="q" value="{{ search_q }}" class="search-input" style="min-width:180px; flex:1;" placeholder="Search dish, e.g. Sisig or Calamares">
-          <select name="category" class="select-input" style="min-width:160px;">
+        <form method="get" action="{% url 'inventory:dish_orders' %}" class="filter-form">
+          <input type="text" name="q" value="{{ search_q }}" class="search-input" placeholder="Search dish, e.g. Sisig or Calamares">
+          <select name="category" class="select-input" aria-label="Filter dishes by category">
             <option value="">All categories</option>
             {% for cat in categories %}
             <option value="{{ cat.id }}" {% if cat_filter == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
@@ -44,7 +44,7 @@
           <div class="dish-order-row {% if dish.current_order_qty > 0 %}is-selected{% endif %}" data-dish-id="{{ dish.id }}">
             <div>
               <div class="item-primary-name">{{ dish.name }}</div>
-              <div style="font-size:12px; color:var(--text-secondary);">{{ dish.category.name }} &middot; &#8369;{{ dish.menu_price|floatformat:2|intcomma }}</div>
+              <div class="dish-order-meta">{{ dish.category.name }} &middot; &#8369;{{ dish.menu_price|floatformat:2|intcomma }}</div>
             </div>
             <div class="qty-stepper">
               <button type="button" class="qty-step-btn js-qty-minus" aria-label="Decrease {{ dish.name }} quantity">&minus;</button>
@@ -53,7 +53,7 @@
             </div>
           </div>
           {% empty %}
-          <div style="padding:24px; text-align:center; color:var(--text-secondary); font-size:13px;">
+          <div class="empty-cell">
             No menu dishes found matching your filter.
           </div>
           {% endfor %}
@@ -61,7 +61,7 @@
 
         <div class="panel-footer-row">
           <span>Total dish orders</span>
-          <strong id="calcTotalOrders" style="font-size:14px; color:var(--text-primary);">
+          <strong id="calcTotalOrders" class="u-fs-14 u-primary-text">
             {{ calc.total_dish_orders }} order{{ calc.total_dish_orders|pluralize }}
           </strong>
         </div>
@@ -69,7 +69,7 @@
 
       <!-- Right Panel: 2. Required ingredients & prices -->
       <section class="panel-card">
-        <div class="panel-header" style="margin-bottom:12px;">
+        <div class="panel-header u-mb-12">
           <div>
             <h2 class="panel-title">2. Required ingredients &amp; prices</h2>
             <p class="panel-desc">Calculated from the disclosed dish recipes.</p>
@@ -112,7 +112,7 @@
               </tr>
               {% empty %}
               <tr>
-                <td colspan="5" style="text-align:center; padding:28px; color:var(--text-secondary);">
+                <td colspan="5" class="u-center-cell u-pad-28">
                   Select one or more dishes on the left to calculate required raw ingredients and estimated peso costs.
                 </td>
               </tr>
@@ -121,8 +121,8 @@
           </table>
         </div>
 
-        <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border-default);">
-          <p style="font-size:12px; color:var(--text-secondary); margin:0 0 12px;">
+        <div class="u-divider-top">
+          <p class="u-fs-12 u-muted u-mb-12">
             <strong>Deduct ingredients only after they are issued.</strong> This updates the stock on hand in your SM City Lucena inventory.
           </p>
           <button
@@ -138,7 +138,7 @@
     </div>
 
     <!-- Recent Deductions & One-Time Transaction Reversal (Rules 11 & 12) -->
-    <section class="table-card" style="margin-top:24px;">
+    <section class="table-card u-mt-24">
       <div class="filter-toolbar">
         <div>
           <h2 class="panel-title">Recent Issued Ingredient Deductions &amp; Reversals</h2>
@@ -176,7 +176,7 @@
               <td>
                 {% if txn.is_reversed %}
                   <span class="status-pill status-pill-warning">Reversed</span>
-                  <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">
+                  <div class="u-fs-11 u-muted u-mt-2">
                     By {{ txn.reversed_by.full_name }}
                   </div>
                 {% else %}
@@ -192,13 +192,13 @@
                     data-ref-code="{{ txn.reference_code }}"
                   >Undo / Reverse</button>
                 {% else %}
-                  <span style="font-size:12px; color:var(--text-secondary);">Already reversed (1/1)</span>
+                  <span class="u-fs-12 u-muted">Already reversed (1/1)</span>
                 {% endif %}
               </td>
             </tr>
             {% empty %}
             <tr>
-              <td colspan="6" style="text-align:center; padding:24px; color:var(--text-secondary);">
+              <td colspan="6" class="u-center-cell">
                 No ingredient deductions recorded yet.
               </td>
             </tr>
@@ -217,16 +217,17 @@
         </div>
         <form method="post" action="{% url 'inventory:deduct_ingredients' %}">
           {% csrf_token %}
+          <input type="hidden" name="deduct_token" value="{{ deduct_token }}">
           <div class="modal-body">
-            <p style="margin:0; font-size:13px; color:var(--text-secondary);">
+            <p class="u-m-0 u-fs-13 u-muted">
               Confirming this transaction will atomically deduct the calculated raw ingredients from SM City Lucena stock on hand for:
             </p>
-            <ul id="confirmDeductSummary" style="margin:0; padding-left:20px; font-size:13px;">
+            <ul id="confirmDeductSummary" class="u-summary-list">
               {% for d in calc.selected_dishes %}
               <li><strong>{{ d.orders }}&times;</strong> {{ d.name }}</li>
               {% endfor %}
             </ul>
-            <div style="padding:12px 14px; border-radius:8px; background:var(--status-warning-surface); color:var(--status-warning-text); font-size:12px;">
+            <div class="u-notice-warning">
               Latest inventory levels will be revalidated before committing. If any ingredient has insufficient stock, the entire deduction will be blocked safely.
             </div>
           </div>
@@ -248,14 +249,14 @@
         <form method="post" id="reverseTxnForm" action="">
           {% csrf_token %}
           <div class="modal-body">
-            <p style="margin:0; font-size:13px;">
+            <p class="u-m-0 u-fs-13">
               You are about to reverse transaction <strong id="reverseTxnRefLabel"></strong> and restore the exact deducted ingredient quantities to inventory.
             </p>
             <div class="form-group">
               <label class="form-label">Reason for Reversal (Audit Trail)</label>
-              <input type="text" name="reversal_reason" class="form-control" placeholder="e.g., Accidental double order entry" required>
+              <input type="text" name="reversal_reason" minlength="5" class="form-control" placeholder="e.g., Accidental double order entry" required>
             </div>
-            <p style="margin:0; font-size:12px; color:var(--status-critical-text);">
+            <p class="u-m-0 u-fs-12 u-critical">
               <strong>One-Time Reversal Rule:</strong> Each completed deduction can only be reversed once.
             </p>
           </div>

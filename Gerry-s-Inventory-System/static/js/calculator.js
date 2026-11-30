@@ -44,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!data.requirements || data.requirements.length === 0) {
           reqBodyEl.innerHTML = `
             <tr>
-              <td colspan="5" style="text-align:center; padding: 28px; color: var(--text-secondary);">
+              <td colspan="5" class="u-center-cell u-pad-28">
                 Select one or more dishes on the left to calculate required raw ingredients and estimated peso costs.
               </td>
             </tr>`;
@@ -115,16 +115,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Reversal confirmation modal triggers
-  const reverseModal = document.getElementById('confirmReverseModal');
-  const reverseForm = document.getElementById('reverseTxnForm');
-  const reverseRefLabel = document.getElementById('reverseTxnRefLabel');
-  document.querySelectorAll('.js-open-reverse-modal').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!reverseModal || !reverseForm) return;
-      reverseForm.action = btn.dataset.reverseUrl;
-      if (reverseRefLabel) reverseRefLabel.textContent = btn.dataset.refCode;
-      reverseModal.classList.add('is-open');
+  // Disable the confirm button on submit so a double click cannot send two deductions.
+  const confirmDeductForm = confirmDeductModal ? confirmDeductModal.querySelector('form') : null;
+  if (confirmDeductForm) {
+    confirmDeductForm.addEventListener('submit', () => {
+      const submitBtn = confirmDeductForm.querySelector('button[type="submit"]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Deducting…';
+      }
     });
-  });
+  }
 });

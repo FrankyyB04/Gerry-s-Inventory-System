@@ -171,6 +171,13 @@ class DeductionTransaction(models.Model):
         REVERSED = 'REVERSED', 'Reversed'
 
     reference_code = models.CharField(max_length=40, unique=True)
+    idempotency_key = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text='Token from the confirm form so a double submit cannot deduct stock twice.',
+    )
     performed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='deduction_transactions'
     )

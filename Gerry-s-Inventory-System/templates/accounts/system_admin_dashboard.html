@@ -1,0 +1,263 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}System Analytics — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">SYSTEM ADMINISTRATOR</p>
+      <h1 class="page-title">Branch Analysis &amp; Administration</h1>
+      <p class="page-subtitle">Live inventory valuation, deduction activity, employee usage and security events for SM City Lucena.</p>
+    </div>
+    <div class="page-actions">
+      <a href="{% url 'system_admin:accounts' %}" class="btn btn-primary">Manage staff accounts</a>
+      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Transactions &amp; audit</a>
+    </div>
+  </div>
+
+  <div class="kpi-grid-4">
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Total inventory value (on hand)</span>
+        <span class="kpi-icon-badge">&#8369;</span>
+      </div>
+      <div class="kpi-value">&#8369;{{ kpis.total_value|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">Across {{ kpis.total_items }} ingredients</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Active staff accounts</span>
+        <span class="kpi-icon-badge">&#128101;</span>
+      </div>
+      <div class="kpi-value">{{ staff_active }} active</div>
+      <div class="kpi-helper">{{ staff_total }} staff &middot; {{ manager_total }} store manager(s) &middot; {{ admin_total }} admin</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Deduction transactions</span>
+        <span class="kpi-icon-badge">&#8635;</span>
+      </div>
+      <div class="kpi-value">{{ transaction_total }}</div>
+      <div class="kpi-helper">{{ reversed_total }} reversed &middot; {{ kpis.alert_count }} stock alerts</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Value deducted (last 30 days)</span>
+        <span class="kpi-icon-badge">&#128200;</span>
+      </div>
+      <div class="kpi-value is-critical">&#8369;{{ cost_30_days|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">All-time deducted: &#8369;{{ total_deducted_cost|floatformat:2|intcomma }}</div>
+    </div>
+  </div>
+
+  <div class="panel-grid-equal">
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Deduction activity &mdash; last 7 days</h2>
+          <p class="panel-desc">Number of confirmed deductions and their ingredient cost per day</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for day in daily_trend %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ day.label }} <span class="item-sub-code">{{ day.date }}</span></span>
+            <strong>{{ day.count }} txn &middot; &#8369;{{ day.cost|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ day.bar_pct }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Top consumed ingredients</h2>
+          <p class="panel-desc">Highest ingredient cost deducted in the last 30 days</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for row in top_consumed %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ row.ingredient_name_snapshot }}</span>
+            <strong>&#8369;{{ row.total_cost|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ row.bar_pct }}"></div>
+          </div>
+        </div>
+        {% empty %}
+        <p class="empty-note">No ingredient deductions recorded in the last 30 days.</p>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row">
+        <span>Based on completed (non-reversed) deductions</span>
+        <a href="{% url 'inventory:transactions' %}" class="text-link-crimson">Open ledger &rarr;</a>
+      </div>
+    </section>
+  </div>
+
+  <div class="panel-grid-weighted">
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Inventory value by department</h2>
+          <p class="panel-desc">Live peso breakdown across SM City Lucena storage areas</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for dept in kpis.departments_breakdown %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ dept.name }}</span>
+            <strong>&#8369;{{ dept.value|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ dept.bar_pct }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row">
+        <span>{{ kpis.departments_breakdown|length }} storage departments synced</span>
+        <a href="{% url 'inventory:inventory_list' %}" class="text-link-crimson">Open inventory &rarr;</a>
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Employee deduction activity</h2>
+          <p class="panel-desc">Completed and reversed transactions in the last 30 days</p>
+        </div>
+        <span class="status-pill status-pill-positive">Live</span>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Deductions</th>
+              <th>Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in employee_activity %}
+            <tr>
+              <td>
+                <span class="item-primary-name">{{ row.performed_by__full_name }}</span>
+                <span class="item-sub-code">{{ row.performed_by__account_id }} &middot; {{ row.performed_by__job_position }}</span>
+              </td>
+              <td><strong>{{ row.deductions }}</strong></td>
+              <td>&#8369;{{ row.cost|floatformat:2|intcomma }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="3" class="empty-cell">No deduction activity recorded in the last 30 days.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="table-card u-mt-24">
+    <div class="filter-toolbar">
+      <div>
+        <h2 class="panel-title">Authentication &amp; authorization security events</h2>
+        <p class="panel-desc">Most recent sign-ins, lockouts, blocked registrations and unauthorized access attempts.</p>
+      </div>
+      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline btn-sm">Full security log &rarr;</a>
+    </div>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Event</th>
+            <th>Account ID</th>
+            <th>IP address</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for slog in recent_security_logs %}
+          <tr>
+            <td class="u-nowrap">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
+            <td>
+              {% if slog.event_type == 'ACCESS_DENIED' or slog.event_type == 'LOGIN_LOCKED' or slog.event_type == 'REGISTRATION_BLOCKED' %}
+                <span class="status-pill status-pill-critical">{{ slog.get_event_type_display }}</span>
+              {% elif slog.event_type == 'LOGIN_FAILED' or slog.event_type == 'SESSION_TIMEOUT' %}
+                <span class="status-pill status-pill-warning">{{ slog.get_event_type_display }}</span>
+              {% else %}
+                <span class="status-pill status-pill-positive">{{ slog.get_event_type_display }}</span>
+              {% endif %}
+            </td>
+            <td><strong>{{ slog.account_id_attempted|default:"—" }}</strong></td>
+            <td>{{ slog.ip_address|default:"—" }}</td>
+            <td>{{ slog.detail }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="5" class="empty-cell">No security events recorded yet.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="table-card u-mt-24">
+    <div class="filter-toolbar">
+      <div>
+        <h2 class="panel-title">Recent inventory audit trail</h2>
+        <p class="panel-desc">Stock additions, edits, deductions, reversals and recipe changes.</p>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Action</th>
+            <th>Actor</th>
+            <th>Target</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in recent_audit_logs %}
+          <tr>
+            <td class="u-nowrap">{{ log.created_at|date:"M j, Y · g:i A" }}</td>
+            <td><span class="status-pill status-pill-positive">{{ log.get_action_type_display }}</span></td>
+            <td>{{ log.actor.full_name }} ({{ log.actor.account_id }})</td>
+            <td><strong>{{ log.target_label }}</strong></td>
+            <td>{{ log.summary }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="5" class="empty-cell">No audit events recorded yet.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}
+

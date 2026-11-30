@@ -45,7 +45,11 @@ def branch_member_required(view_func):
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
         user = request.user
-        valid_roles = (AccountUser.Role.STORE_MANAGER, AccountUser.Role.STAFF)
+        valid_roles = (
+            AccountUser.Role.SYSTEM_ADMIN,
+            AccountUser.Role.STORE_MANAGER,
+            AccountUser.Role.STAFF,
+        )
         if not user.is_active or user.branch_name != 'SM City Lucena' or user.role not in valid_roles:
             return _deny_and_audit(
                 request,
@@ -81,6 +85,25 @@ def capability_required(capability: str, manager_only: bool = False):
             return view_func(request, *args, **kwargs)
         return _wrapped
     return decorator
+
+
+def system_admin_required(view_func):
+    """
+    Restricts system administration (analytics dashboard and account provisioning)
+    to the System Administrator role. Branch roles are denied with HTTP 403 and audited.
+    """
+    @login_required
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        user = request.user
+        if not user.is_active or not user.is_system_admin:
+            return _deny_and_audit(
+                request,
+                detail=f"Role {getattr(user, 'role', '?')} ({getattr(user, 'account_id', '?')}) attempted system administration: {request.method} {request.path}",
+                message="Forbidden: Only the System Administrator can access this area.",
+            )
+        return view_func(request, *args, **kwargs)
+    return _wrapped
 
 
 def manager_required(view_func):

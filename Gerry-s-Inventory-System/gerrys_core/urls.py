@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.urls import include, path
@@ -41,8 +42,12 @@ admin.site.has_permission = _superuser_only_admin_has_permission
 urlpatterns = [
     path(settings.ADMIN_URL_PATH, admin.site.urls),
     path('accounts/', include('accounts.urls')),
+    path('system-admin/', include('accounts.system_admin_urls')),
     path('', include('inventory.urls')),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 handler403 = 'inventory.views.error_403_view'
 handler404 = 'inventory.views.error_404_view'

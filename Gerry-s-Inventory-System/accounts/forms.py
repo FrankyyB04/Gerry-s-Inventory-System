@@ -1,4 +1,17 @@
+import io
+
 from django import forms
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from PIL import Image
+
+from .models import AccountUser
+
+AVATAR_MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+AVATAR_MIN_SIDE = 64
+AVATAR_MAX_SIDE = 6000
+AVATAR_MAX_PIXELS = 24_000_000
+AVATAR_ALLOWED_FORMATS = {'JPEG', 'PNG', 'WEBP'}
 
 
 class AccountIDLoginForm(forms.Form):
@@ -8,7 +21,7 @@ class AccountIDLoginForm(forms.Form):
         widget=forms.TextInput(attrs={
             'id': 'id_account_id',
             'class': 'auth-input',
-            'placeholder': 'e.g., MGR-LUC-001 or STF-LUC-001',
+            'placeholder': 'Enter your account id',
             'autocomplete': 'username',
             'autocapitalize': 'characters',
             'spellcheck': 'false',
@@ -22,7 +35,7 @@ class AccountIDLoginForm(forms.Form):
         widget=forms.PasswordInput(attrs={
             'id': 'id_password',
             'class': 'auth-input',
-            'placeholder': 'Enter your assigned password',
+            'placeholder': 'Enter your password',
             'autocomplete': 'current-password',
             'required': True,
         }),
@@ -39,3 +52,116 @@ class AccountIDLoginForm(forms.Form):
 
     def clean_account_id(self):
         return self.cleaned_data['account_id'].strip().upper()
+
+
+class AvatarUploadForm(forms.Form):
+    """
+    Server-side validation for a profile picture upload.
+    The browser crop is untrusted: the payload must sniff as a real JPEG/PNG/WebP
+    within the size and dimension limits before it is decoded and re-encoded.
+    """
+    avatar = forms.FileField()
+
+    def clean_avatar(self):
+        upload = self.cleaned_data['avatar']
+        if upload.size is None or upload.size == 0:
+            raise ValidationError('The selected file is empty.')
+        if upload.size > AVATAR_MAX_UPLOAD_BYTES:
+            raise ValidationError('Choose an image no larger than 2 MB.')
+
+        raw = upload.read()
+        upload.seek(0)
+
+        try:
+            with Image.open(io.BytesIO(raw)) as probe:
+                image_format = (probe.format or '').upper()
+                width, height = probe.size
+        except Exception:
+            raise ValidationError('That file is not a readable image.')
+
+        if image_format not in AVATAR_ALLOWED_FORMATS:
+            raise ValidationError('Profile pictures must be a JPG, PNG or WebP image.')
+        if width < AVATAR_MIN_SIDE or height < AVATAR_MIN_SIDE:
+            raise ValidationError('That image is too small — use at least 64 × 64 pixels.')
+        if width > AVATAR_MAX_SIDE or height > AVATAR_MAX_SIDE or width * height > AVATAR_MAX_PIXELS:
+            raise ValidationError('That image is too large — use an image no bigger than 6000 × 6000 pixels.')
+
+        try:
+            with Image.open(io.BytesIO(raw)) as decoded:
+                decoded.load()
+        except Exception:
+            raise ValidationError('That image could not be decoded.')
+
+        return upload
+
+
+class BranchAccountForm(forms.ModelForm):
+    """
+    System Administrator account provisioning form (Business Rule 2).
+    The Store Manager and Staff still cannot reach this form; only the
+    System Administrator role can create or update branch accounts.
+    """
+    password = forms.CharField(
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control',
+            'autocomplete': 'new-password',
+            'placeholder': 'Minimum 10 characters',
+        }),
+        help_text='Required for new accounts. Leave blank when editing to keep the current password.',
+    )
+
+    class Meta:
+        model = AccountUser
+        fields = ['account_id', 'full_name', 'role', 'job_position', 'is_active']
+        widgets = {
+            'account_id': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g. STF-LUC-003',
+                'autocapitalize': 'characters',
+                'spellcheck': 'false',
+            }),
+            'full_name': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g. Maria Santos',
+            }),
+            'role': forms.Select(attrs={'class': 'select-input'}),
+            'job_position': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g. Kitchen Staff, Bar Staff, Store Manager',
+            }),
+        }
+        labels = {
+            'account_id': 'Account ID',
+            'full_name': 'Full name',
+            'role': 'System role',
+            'job_position': 'Job position (identification only)',
+            'is_active': 'Account active',
+        }
+
+    def __init__(self, *args, **kwargs):
+        self.is_create = kwargs.pop('is_create', False)
+        super().__init__(*args, **kwargs)
+        self.fields['role'].choices = [
+            (AccountUser.Role.STAFF, 'Staff'),
+            (AccountUser.Role.STORE_MANAGER, 'Store Manager'),
+        ]
+        self.fields['password'].required = self.is_create
+        if not self.is_create:
+            self.fields['account_id'].disabled = True
+
+    def clean_password(self):
+        password = self.cleaned_data.get('password', '')
+        if password:
+            validate_password(password, self.instance)
+        return password
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        password = self.cleaned_data.get('password', '')
+        if password:
+            user.set_password(password)
+        if commit:
+            user.save()
+        return user

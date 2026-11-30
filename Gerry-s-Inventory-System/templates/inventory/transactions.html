@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static humanize %}
+{% load humanize %}
 
 {% block title %}Transactions & Audit Log — Gerry's Grill SM City Lucena{% endblock %}
 
@@ -12,13 +12,32 @@
     </div>
   </div>
 
-  <section class="table-card" style="margin-bottom:24px;">
+  <section class="table-card u-mb-24">
     <div class="filter-toolbar">
       <div>
         <h2 class="panel-title">Ingredient Deduction &amp; Reversal Ledger</h2>
         <p class="panel-desc">Linked reversal records prevent duplicate quantity restoration (Business Rules 11 &amp; 12).</p>
       </div>
     </div>
+
+    <form method="get" action="{% url 'inventory:transactions' %}" class="filter-toolbar filter-form">
+      <input type="text" name="txn_q" value="{{ filters.txn_q }}" class="search-input" placeholder="Reference code, employee name or account ID">
+      <select name="txn_status" class="select-input" aria-label="Filter by transaction status">
+        <option value="">All statuses</option>
+        <option value="COMPLETED" {% if filters.txn_status == 'COMPLETED' %}selected{% endif %}>Completed</option>
+        <option value="REVERSED" {% if filters.txn_status == 'REVERSED' %}selected{% endif %}>Reversed</option>
+      </select>
+      <label class="filter-label" for="txn_from">From</label>
+      <input type="date" id="txn_from" name="txn_from" value="{{ filters.txn_from }}" class="date-input">
+      <label class="filter-label" for="txn_to">To</label>
+      <input type="date" id="txn_to" name="txn_to" value="{{ filters.txn_to }}" class="date-input">
+      <label class="filter-label" for="total_min">Total &#8369;</label>
+      <input type="number" step="0.01" min="0" id="total_min" name="total_min" value="{{ filters.total_min }}" class="money-input" placeholder="Min">
+      <span class="filter-label">to</span>
+      <input type="number" step="0.01" min="0" name="total_max" value="{{ filters.total_max }}" class="money-input" placeholder="Max" aria-label="Maximum transaction total">
+      <button type="submit" class="btn btn-outline">Apply filters</button>
+      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Reset</a>
+    </form>
     <div class="table-responsive">
       <table class="data-table">
         <thead>
@@ -47,14 +66,14 @@
             </td>
             <td>
               {% for line in txn.items.all %}
-              <div style="font-size:12px;">{{ line.ingredient_name_snapshot }}: <strong>-{{ line.quantity_deducted|floatformat:2 }} {{ line.unit_snapshot }}</strong></div>
+              <div class="u-fs-12">{{ line.ingredient_name_snapshot }}: <strong>-{{ line.quantity_deducted|floatformat:2 }} {{ line.unit_snapshot }}</strong></div>
               {% endfor %}
             </td>
             <td><strong>&#8369;{{ txn.total_ingredient_cost|floatformat:2|intcomma }}</strong></td>
             <td>
               {% if txn.is_reversed %}
                 <span class="status-pill status-pill-warning">Reversed</span>
-                <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">
+                <div class="u-fs-11 u-muted u-mt-4">
                   By {{ txn.reversed_by.full_name }} ({{ txn.reversed_at|date:"M j, g:i A" }})<br>
                   <em>{{ txn.reversal_note }}</em>
                 </div>
@@ -71,13 +90,13 @@
                 data-ref-code="{{ txn.reference_code }}"
               >Undo / Reverse</button>
               {% else %}
-              <span style="font-size:12px; color:var(--text-secondary);">Locked (Reversed)</span>
+              <span class="u-fs-12 u-muted">Locked (Reversed)</span>
               {% endif %}
             </td>
           </tr>
           {% empty %}
           <tr>
-            <td colspan="7" style="text-align:center; padding:24px; color:var(--text-secondary);">No deduction transactions recorded yet.</td>
+            <td colspan="7" class="u-center-cell">No deduction transactions match these filters.</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -85,13 +104,29 @@
     </div>
   </section>
 
-  <section class="table-card" style="margin-bottom:24px;">
+  <section class="table-card u-mb-24">
     <div class="filter-toolbar">
       <div>
         <h2 class="panel-title">Branch Inventory Activity Audit Trail</h2>
         <p class="panel-desc">Immutable log of stockroom additions, updates, deletions, deductions, reversals, and recipe changes.</p>
       </div>
     </div>
+
+    <form method="get" action="{% url 'inventory:transactions' %}" class="filter-toolbar filter-form">
+      <input type="text" name="audit_q" value="{{ filters.audit_q }}" class="search-input" placeholder="Employee, target item or details">
+      <select name="audit_action" class="select-input" aria-label="Filter by audit action">
+        <option value="">All actions</option>
+        {% for value, label in audit_action_choices %}
+        <option value="{{ value }}" {% if filters.audit_action == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <label class="filter-label" for="audit_from">From</label>
+      <input type="date" id="audit_from" name="audit_from" value="{{ filters.audit_from }}" class="date-input">
+      <label class="filter-label" for="audit_to">To</label>
+      <input type="date" id="audit_to" name="audit_to" value="{{ filters.audit_to }}" class="date-input">
+      <button type="submit" class="btn btn-outline">Apply filters</button>
+      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Reset</a>
+    </form>
     <div class="table-responsive">
       <table class="data-table">
         <thead>
@@ -106,7 +141,7 @@
         <tbody>
           {% for log in audit_logs %}
           <tr>
-            <td style="white-space:nowrap;">{{ log.created_at|date:"M j, Y · g:i A" }}</td>
+            <td class="u-nowrap">{{ log.created_at|date:"M j, Y · g:i A" }}</td>
             <td><span class="status-pill status-pill-positive">{{ log.get_action_type_display }}</span></td>
             <td>{{ log.actor.full_name }} ({{ log.actor.account_id }})</td>
             <td><strong>{{ log.target_label }}</strong></td>
@@ -114,7 +149,7 @@
           </tr>
           {% empty %}
           <tr>
-            <td colspan="5" style="text-align:center; padding:24px; color:var(--text-secondary);">No audit events recorded yet.</td>
+            <td colspan="5" class="u-center-cell">No audit events match these filters.</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -124,7 +159,7 @@
 
   {% if can_view_security %}
   <!-- Store Manager Exclusive: Role Authorization Matrix & Security Audit Log -->
-  <section class="table-card" style="margin-bottom:24px;">
+  <section class="table-card u-mb-24">
     <div class="filter-toolbar">
       <div>
         <h2 class="panel-title">SM City Lucena Role-Based Access Control (RBAC) Matrix</h2>
@@ -161,6 +196,18 @@
         <p class="panel-desc">Immutable record of sign-ins, lockouts, session expirations, and blocked unauthorized (HTTP 403) attempts.</p>
       </div>
     </div>
+
+    <form method="get" action="{% url 'inventory:transactions' %}" class="filter-toolbar filter-form">
+      <input type="text" name="sec_q" value="{{ filters.sec_q }}" class="search-input" placeholder="Account ID, IP address or details">
+      <select name="sec_event" class="select-input" aria-label="Filter by security event">
+        <option value="">All security events</option>
+        {% for value, label in security_event_choices %}
+        <option value="{{ value }}" {% if filters.sec_event == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-outline">Apply filters</button>
+      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Reset</a>
+    </form>
     <div class="table-responsive">
       <table class="data-table">
         <thead>
@@ -175,7 +222,7 @@
         <tbody>
           {% for slog in security_logs %}
           <tr>
-            <td style="white-space:nowrap;">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
+            <td class="u-nowrap">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
             <td>
               {% if slog.event_type == 'ACCESS_DENIED' or slog.event_type == 'LOGIN_LOCKED' or slog.event_type == 'REGISTRATION_BLOCKED' %}
                 <span class="status-pill status-pill-critical">{{ slog.get_event_type_display }}</span>
@@ -191,7 +238,7 @@
           </tr>
           {% empty %}
           <tr>
-            <td colspan="5" style="text-align:center; padding:24px; color:var(--text-secondary);">No security events recorded yet.</td>
+            <td colspan="5" class="u-center-cell">No security events match these filters.</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -211,7 +258,7 @@
         {% csrf_token %}
         <input type="hidden" name="next" value="transactions">
         <div class="modal-body">
-          <p style="margin:0; font-size:13px;">
+          <p class="u-m-0 u-fs-13">
             Confirm reversal of <strong id="reverseTxnRefLabel"></strong> to restore exact deducted stock quantities.
           </p>
           <div class="form-group">
@@ -228,6 +275,4 @@
   </div>
 {% endblock %}
 
-{% block extra_js %}
-  <script src="{% static 'js/calculator.js' %}" defer></script>
-{% endblock %}
+

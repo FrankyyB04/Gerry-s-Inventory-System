@@ -64,7 +64,7 @@
                 {% endfor %}
               </div>
             </td>
-            <td><strong style="color:var(--action-primary);">&#8369;{{ dish.estimated_recipe_cost|floatformat:2|intcomma }}</strong></td>
+            <td><strong class="u-crimson">&#8369;{{ dish.estimated_recipe_cost|floatformat:2|intcomma }}</strong></td>
             <td>
               {% if request.user.is_store_manager %}
               <button
@@ -75,13 +75,13 @@
                 data-recipe-json='[{% for ri in dish.recipe_ingredients.all %}{"ingredient_id": {{ ri.ingredient_id }}, "quantity": "{{ ri.display_qty }}"}{% if not forloop.last %},{% endif %}{% endfor %}]'
               >Edit ingredients</button>
               {% else %}
-              <span style="font-size:12px; font-weight:600; color:var(--text-secondary);">Manager controlled</span>
+              <span class="u-fs-12 u-fw-600 u-muted">Manager controlled</span>
               {% endif %}
             </td>
           </tr>
           {% empty %}
           <tr>
-            <td colspan="6" style="text-align:center; padding:32px; color:var(--text-secondary);">
+            <td colspan="6" class="u-center-cell u-pad-32">
               No menu dishes found matching your search.
             </td>
           </tr>
@@ -111,7 +111,7 @@
   {% if request.user.is_store_manager %}
   <!-- Store Manager Exclusive: Edit Recipe Ingredients Modal -->
   <div class="modal-backdrop" id="editRecipeModal" role="dialog" aria-modal="true" aria-labelledby="editRecipeModalTitle">
-    <div class="modal-dialog" style="max-width:620px;">
+    <div class="modal-dialog modal-dialog-wide">
       <div class="modal-header">
         <h3 class="modal-title" id="editRecipeModalTitle">Edit Disclosed Recipe: <span id="editRecipeDishTitle"></span></h3>
         <button type="button" class="modal-close-btn" data-close-modal="editRecipeModal">&times;</button>
@@ -119,11 +119,11 @@
       <form method="post" id="editRecipeForm" action="">
         {% csrf_token %}
         <div class="modal-body">
-          <p style="margin:0; font-size:12px; color:var(--text-secondary);">
+          <p class="u-m-0 u-fs-12 u-muted">
             Specify raw ingredients and exact quantities per 1 order of this dish. Estimated recipe cost recalculates automatically from current moving average prices.
           </p>
 
-          <div id="recipeIngredientRows" style="display:flex; flex-direction:column; gap:10px;"></div>
+          <div id="recipeIngredientRows" class="recipe-rows"></div>
 
           <div>
             <button type="button" class="btn btn-outline btn-sm" id="addRecipeRowBtn">+ Add ingredient line</button>
@@ -138,7 +138,7 @@
   </div>
 
   <template id="recipeRowTemplate">
-    <div class="recipe-edit-row" style="display:grid; grid-template-columns: 1.6fr 0.8fr auto; gap:8px; align-items:center;">
+    <div class="recipe-edit-row">
       <select name="ingredient_id[]" class="form-control" required>
         <option value="">Select raw ingredient...</option>
         {% for ing in all_ingredients %}
@@ -153,5 +153,7 @@
 {% endblock %}
 
 {% block extra_js %}
+  {% if request.user.is_store_manager %}
   <script src="{% static 'js/recipes.js' %}" defer></script>
+  {% endif %}
 {% endblock %}
