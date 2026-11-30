@@ -1,0 +1,157 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}Menu & Recipes — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">STANDARDIZED RECIPES &amp; COSTING</p>
+      {% if request.user.is_store_manager %}
+      <h1 class="page-title">Menu &amp; Disclosed Recipes</h1>
+      <p class="page-subtitle">Review dish prices, disclosed ingredients, and estimated recipe costs. {{ total_dishes_count }} dishes &middot; {{ total_categories_count }} menu categories &middot; {{ total_dishes_count }} recipes disclosed.</p>
+      {% else %}
+      <h1 class="page-title">Gerry's Grill Complete Menu &amp; Disclosed Recipes</h1>
+      <p class="page-subtitle">Staff read-only view: Showing dish prices and ingredients disclosed by the Store Manager. {{ total_dishes_count }} dishes &middot; {{ total_categories_count }} menu categories.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <section class="table-card">
+    <form method="get" action="{% url 'inventory:menu_recipes' %}" class="filter-toolbar">
+      <div class="filter-inputs-group">
+        <input type="text" name="q" value="{{ search_q }}" class="search-input" placeholder="Search any dish across {{ total_dishes_count }} menu items">
+        <select name="category" class="select-input">
+          <option value="">All menu categories</option>
+          {% for cat in categories %}
+          <option value="{{ cat.id }}" {% if cat_filter == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-outline">Filter</button>
+        {% if search_q or cat_filter %}
+        <a href="{% url 'inventory:menu_recipes' %}" class="btn btn-outline">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Dish name</th>
+            <th>Menu category</th>
+            <th>Menu price</th>
+            <th>{% if request.user.is_store_manager %}Disclosed ingredients{% else %}Disclosed ingredients (manager set){% endif %}</th>
+            <th>Est. recipe cost</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for dish in page_obj %}
+          <tr>
+            <td>
+              <span class="item-primary-name">{{ dish.name }}</span>
+              <span class="item-sub-code">{{ dish.dish_code }}</span>
+            </td>
+            <td>{{ dish.category.name }}</td>
+            <td><strong>&#8369;{{ dish.menu_price|floatformat:2|intcomma }}</strong></td>
+            <td>
+              <div class="recipe-pill-stack">
+                {% for ri in dish.recipe_ingredients.all %}
+                <div class="recipe-ing-pill">
+                  {{ ri.ingredient.name }} &middot; <strong>{{ ri.display_qty }} {{ ri.ingredient.unit }}</strong>
+                </div>
+                {% endfor %}
+              </div>
+            </td>
+            <td><strong style="color:var(--action-primary);">&#8369;{{ dish.estimated_recipe_cost|floatformat:2|intcomma }}</strong></td>
+            <td>
+              {% if request.user.is_store_manager %}
+              <button
+                type="button"
+                class="btn btn-primary btn-sm js-open-edit-recipe"
+                data-update-url="{% url 'inventory:recipe_update' dish.id %}"
+                data-dish-name="{{ dish.name }}"
+                data-recipe-json='[{% for ri in dish.recipe_ingredients.all %}{"ingredient_id": {{ ri.ingredient_id }}, "quantity": "{{ ri.display_qty }}"}{% if not forloop.last %},{% endif %}{% endfor %}]'
+              >Edit ingredients</button>
+              {% else %}
+              <span style="font-size:12px; font-weight:600; color:var(--text-secondary);">Manager controlled</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6" style="text-align:center; padding:32px; color:var(--text-secondary);">
+              No menu dishes found matching your search.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination-bar">
+      <span>Showing {{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ page_obj.paginator.count }} dishes</span>
+      <div class="pagination-buttons">
+        {% if page_obj.has_previous %}
+          <a href="?page={{ page_obj.previous_page_number }}&q={{ search_q|urlencode }}&category={{ cat_filter|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+        {% else %}
+          <button type="button" class="btn btn-outline btn-sm" disabled>Previous</button>
+        {% endif %}
+
+        {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}&q={{ search_q|urlencode }}&category={{ cat_filter|urlencode }}" class="btn btn-outline btn-sm">Next &rarr;</a>
+        {% else %}
+          <button type="button" class="btn btn-outline btn-sm" disabled>Next &rarr;</button>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  {% if request.user.is_store_manager %}
+  <!-- Store Manager Exclusive: Edit Recipe Ingredients Modal -->
+  <div class="modal-backdrop" id="editRecipeModal" role="dialog" aria-modal="true" aria-labelledby="editRecipeModalTitle">
+    <div class="modal-dialog" style="max-width:620px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="editRecipeModalTitle">Edit Disclosed Recipe: <span id="editRecipeDishTitle"></span></h3>
+        <button type="button" class="modal-close-btn" data-close-modal="editRecipeModal">&times;</button>
+      </div>
+      <form method="post" id="editRecipeForm" action="">
+        {% csrf_token %}
+        <div class="modal-body">
+          <p style="margin:0; font-size:12px; color:var(--text-secondary);">
+            Specify raw ingredients and exact quantities per 1 order of this dish. Estimated recipe cost recalculates automatically from current moving average prices.
+          </p>
+
+          <div id="recipeIngredientRows" style="display:flex; flex-direction:column; gap:10px;"></div>
+
+          <div>
+            <button type="button" class="btn btn-outline btn-sm" id="addRecipeRowBtn">+ Add ingredient line</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="editRecipeModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Disclosed Recipe</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <template id="recipeRowTemplate">
+    <div class="recipe-edit-row" style="display:grid; grid-template-columns: 1.6fr 0.8fr auto; gap:8px; align-items:center;">
+      <select name="ingredient_id[]" class="form-control" required>
+        <option value="">Select raw ingredient...</option>
+        {% for ing in all_ingredients %}
+        <option value="{{ ing.id }}">{{ ing.name }} ({{ ing.unit }})</option>
+        {% endfor %}
+      </select>
+      <input type="number" name="quantity_required[]" step="0.0001" min="0.0001" class="form-control" placeholder="Qty" required>
+      <button type="button" class="btn btn-danger-soft btn-sm js-remove-recipe-row" title="Remove row">&times;</button>
+    </div>
+  </template>
+  {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/recipes.js' %}" defer></script>
+{% endblock %}
