@@ -6,7 +6,7 @@
 {% block content %}
   <div class="page-header">
     <div>
-      <p class="page-eyebrow">SYSTEM ADMINISTRATOR</p>
+      <p class="page-eyebrow">SECURITY EVENTS</p>
       <h1 class="page-title">Authentication &amp; Authorization Security Events</h1>
       <p class="page-subtitle">Sign-ins, lockouts, blocked registrations and unauthorized access attempts across branch accounts.</p>
     </div>
@@ -64,7 +64,11 @@
           </tr>
         </thead>
         <tbody>
-          {% for slog in security_logs %}
+          {% for group in security_date_groups %}
+          <tr class="log-date-row">
+            <td colspan="6">{{ group.date|date:"l, F j, Y" }}</td>
+          </tr>
+          {% for slog in group.logs %}
           <tr>
             <td class="u-nowrap">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
             <td>
@@ -81,6 +85,7 @@
             <td>{{ slog.ip_address|default:"—" }}</td>
             <td>{{ slog.detail }}</td>
           </tr>
+          {% endfor %}
           {% empty %}
           <tr>
             <td colspan="6" class="empty-cell">No security events recorded yet.</td>

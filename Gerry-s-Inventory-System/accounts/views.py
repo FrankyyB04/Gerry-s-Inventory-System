@@ -21,8 +21,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from PIL import Image, ImageOps
 
+from inventory.exports import build_analytics_workbook, excel_response, _pdf_response
 from inventory.models import DeductionItem, DeductionTransaction
 from inventory.services import compute_branch_kpis
+from inventory.views import group_logs_by_date
 
 from .decorators import branch_member_required, get_client_ip, system_admin_required
 from .forms import AccountIDLoginForm, AvatarUploadForm, BranchAccountForm
@@ -476,6 +478,7 @@ def system_admin_accounts_view(request):
 
     return render(request, 'accounts/account_list.html', {
         'active_nav': 'accounts_admin',
+        'breadcrumb_section': 'System Administration',
         'breadcrumb_label': 'Staff accounts',
         'accounts': accounts.order_by('role', 'account_id'),
         'form': form,
@@ -587,18 +590,8 @@ def system_admin_unlock_account_view(request, pk: int):
 # System Administrator: branch analysis dashboard
 # ---------------------------------------------------------------------------
 
-@never_cache
-@system_admin_required
-@require_http_methods(['GET'])
-def system_admin_dashboard_view(request):
-    """
-    System Administrator analysis dashboard:
-    branch valuation, stock health, deduction activity and employee activity.
-    All figures are computed from live records. Security events now live on
-    their own System Administration tab.
-    """
+def _build_system_admin_analytics(request=None):
     kpis = compute_branch_kpis()
-    request._branch_kpis = kpis
     now = timezone.localtime()
     last_30_days = now - timedelta(days=30)
 
@@ -636,7 +629,6 @@ def system_admin_dashboard_view(request):
         .order_by('-deductions')[:8]
     )
 
-    # Seven-day deduction trend, one row per calendar day including empty days.
     start_day = timezone.localdate() - timedelta(days=6)
     trend_by_day = {
         row['created_at__date']: row
@@ -658,8 +650,81 @@ def system_admin_dashboard_view(request):
     for row in daily_trend:
         row['bar_pct'] = int((row['count'] / max_daily) * 100)
 
+    return {
+        'kpis': kpis,
+        'transactions': transactions,
+        'branches': branches,
+        'total_deducted_cost': total_deducted_cost,
+        'cost_30_days': cost_30_days,
+        'top_consumed': top_consumed,
+        'employee_activity': employee_activity,
+        'daily_trend': daily_trend,
+    }
+
+
+@never_cache
+@system_admin_required
+@require_http_methods(['GET'])
+def system_admin_dashboard_export_view(request):
+    fmt = request.GET.get('format', '').lower().strip()
+    if fmt not in {'pdf', 'excel'}:
+        return HttpResponseBadRequest('Unsupported export format.')
+    ctx = _build_system_admin_analytics(request)
+    generated_at = timezone.localtime()
+    stamp = generated_at.strftime('%Y%m%d-%H%M')
+    if fmt == 'excel':
+        buf = build_analytics_workbook(
+            kpis=ctx['kpis'],
+            daily_trend=ctx['daily_trend'],
+            top_consumed=ctx['top_consumed'],
+            employee_activity=ctx['employee_activity'],
+            transactions=ctx['transactions'],
+            departments=ctx['kpis']['departments_breakdown'],
+            generated_at=generated_at,
+        )
+        return excel_response(buf, f'gerrys-system-analytics-{stamp}.xlsx')
+
+    from inventory.exports import _money
+    k = ctx['kpis']
+    sections = [
+        {'heading': 'Key Metrics', 'headers': ['Metric', 'Value'], 'rows': [
+            ['Total inventory value', f"PHP {_money(k.get('total_value')):,.2f}"],
+            ['Total items', str(k.get('total_items', 0))],
+            ['Healthy / Running out / Out of stock', f"{k.get('healthy_count',0)} / {k.get('running_out_count',0)} / {k.get('out_of_stock_count',0)}"],
+            ['Deduction transactions', str(ctx['transactions'].count())],
+            ['Reversed transactions', str(ctx['transactions'].filter(is_reversed=True).count())],
+        ]},
+        {'heading': 'Department Valuation', 'headers': ['Department', 'Stock Value', 'Share %', 'Low-stock Alerts'], 'rows': [
+            [d.get('name'), f"PHP {_money(d.get('value')):,.2f}", f"{_money(d.get('share_pct')):.2f}%", str(d.get('alert_count',0))]
+            for d in k.get('departments_breakdown', [])
+        ]},
+        {'heading': 'Top Consumed Ingredients (30 days)', 'headers': ['Ingredient', 'Qty', 'Total Cost'], 'rows': [
+            [r.get('ingredient_name_snapshot'), f"{_money(r.get('total_qty')):g} {r.get('unit_snapshot','')}", f"PHP {_money(r.get('total_cost')):,.2f}"]
+            for r in ctx['top_consumed']
+        ]},
+    ]
+    return _pdf_response(f'gerrys-system-analytics-{stamp}.pdf', "Gerry's Grill SM City Lucena - System Analytics", f'Generated {generated_at.strftime("%B %d, %Y %I:%M %p")}', sections)
+
+
+@never_cache
+@system_admin_required
+@require_http_methods(['GET'])
+def system_admin_dashboard_view(request):
+    """
+    System Administrator analysis dashboard:
+    branch valuation, stock health, deduction activity and employee activity.
+    All figures are computed from live records. Security events now live on
+    their own System Administration tab.
+    """
+    ctx = _build_system_admin_analytics(request)
+    kpis = ctx['kpis']
+    request._branch_kpis = kpis
+    transactions = ctx['transactions']
+    branches = ctx['branches']
+
     return render(request, 'accounts/system_admin_dashboard.html', {
         'active_nav': 'system_admin',
+        'breadcrumb_section': 'System Administration',
         'breadcrumb_label': 'System analytics',
         'kpis': kpis,
         'staff_total': branches.filter(role=AccountUser.Role.STAFF).count(),
@@ -668,11 +733,11 @@ def system_admin_dashboard_view(request):
         'admin_total': AccountUser.objects.filter(role=AccountUser.Role.SYSTEM_ADMIN).count(),
         'transaction_total': transactions.count(),
         'reversed_total': transactions.filter(is_reversed=True).count(),
-        'total_deducted_cost': total_deducted_cost,
-        'cost_30_days': cost_30_days,
-        'top_consumed': top_consumed,
-        'employee_activity': employee_activity,
-        'daily_trend': daily_trend,
+        'total_deducted_cost': ctx['total_deducted_cost'],
+        'cost_30_days': ctx['cost_30_days'],
+        'top_consumed': ctx['top_consumed'],
+        'employee_activity': ctx['employee_activity'],
+        'daily_trend': ctx['daily_trend'],
     })
 
 
@@ -727,8 +792,10 @@ def system_admin_security_view(request):
 
     return render(request, 'accounts/system_admin_security.html', {
         'active_nav': 'security_events',
+        'breadcrumb_section': 'System Administration',
         'breadcrumb_label': 'Security events',
         'security_logs': security_logs,
+        'security_date_groups': group_logs_by_date(security_logs),
         'sec_q': sec_q,
         'sec_event': sec_event,
         'sec_role': sec_role,

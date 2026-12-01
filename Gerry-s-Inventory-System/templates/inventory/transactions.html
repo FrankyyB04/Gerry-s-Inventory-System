@@ -10,6 +10,10 @@
       <h1 class="page-title">Deduction Transactions &amp; Audit Log</h1>
       <p class="page-subtitle">Complete history of confirmed ingredient deductions, one-time reversals, and stockroom updates at SM City Lucena.</p>
     </div>
+    <div class="page-actions">
+      <a href="{% url 'inventory:transactions_export' %}?format=pdf&{{ request.GET.urlencode }}" class="btn btn-outline">Download PDF</a>
+      <a href="{% url 'inventory:transactions_export' %}?format=excel&{{ request.GET.urlencode }}" class="btn btn-outline">Download Excel</a>
+    </div>
   </div>
 
   <section class="table-card u-mb-24">
@@ -37,6 +41,7 @@
         <option value="{{ value }}" {% if filters.txn_position == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
+      <div class="filter-row-break" aria-hidden="true"></div>
       <div class="filter-date-pair">
         <label class="filter-label" for="txn_from">From</label>
         <input type="date" id="txn_from" name="txn_from" value="{{ filters.txn_from }}" class="date-input">

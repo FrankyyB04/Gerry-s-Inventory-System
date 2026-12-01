@@ -1217,11 +1217,20 @@ class SystemAdminTests(AuditSeedBase):
         self.assertContains(resp, 'low-stock alert')
 
     def test_security_events_tab_renders_with_filters(self):
+        SecurityAuditLog.objects.create(
+            event_type=SecurityAuditLog.EventType.LOGIN_FAILED,
+            account_id_attempted='STF-LUC-001',
+            actor_role=AccountUser.Role.STAFF,
+            actor_job_position='Kitchen Staff',
+            detail='Test log for rendering',
+        )
         client = self.login('DEV-ADMIN-001')
         resp = client.get(reverse('system_admin:security'))
         self.assertEqual(resp.status_code, 200)
         self.assertTemplateUsed(resp, 'accounts/system_admin_security.html')
         self.assertEqual(resp.context['active_nav'], 'security_events')
+        self.assertIn('security_date_groups', resp.context)
+        self.assertContains(resp, 'log-date-row')
         for field in ['sec_q', 'sec_event', 'sec_role', 'sec_position', 'sec_from', 'sec_to']:
             self.assertContains(resp, 'name="%s"' % field)
 

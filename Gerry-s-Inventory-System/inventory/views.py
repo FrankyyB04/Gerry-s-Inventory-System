@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -24,6 +24,7 @@ from .models import (
     MenuCategory,
     RecipeIngredient,
 )
+from .exports import build_transactions_workbook, excel_response, _pdf_response
 from .services import (
     InventoryOperationError,
     calculate_dish_order_requirements,
@@ -31,6 +32,17 @@ from .services import (
     compute_branch_kpis,
     reverse_deduction_transaction,
 )
+
+
+def group_logs_by_date(rows):
+    """Group date-ordered log rows into [{date, logs}] for date-separated tables."""
+    groups = []
+    for row in rows:
+        day = timezone.localtime(row.created_at).date()
+        if not groups or groups[-1]['date'] != day:
+            groups.append({'date': day, 'logs': []})
+        groups[-1]['logs'].append(row)
+    return groups
 
 
 def _queued_order_map(raw) -> dict[int, int]:
@@ -66,14 +78,7 @@ def _audit_blocked(request, action_type, target_label, summary):
 
 
 def _group_logs_by_date(rows):
-    """Group date-ordered log rows into [{date, logs}] for date-separated tables."""
-    groups = []
-    for row in rows:
-        day = timezone.localtime(row.created_at).date()
-        if not groups or groups[-1]['date'] != day:
-            groups.append({'date': day, 'logs': []})
-        groups[-1]['logs'].append(row)
-    return groups
+    return group_logs_by_date(rows)
 
 
 def root_redirect_view(request):
@@ -650,14 +655,7 @@ def _parse_decimal_param(value):
     return parsed
 
 
-@capability_required('view_transactions')
-@require_GET
-def transactions_history_view(request):
-    """
-    Full view of stock deduction transactions, one-time reversals, and branch inventory audit logs.
-    Supports filtering by reference/actor, status, date range and total ingredient cost.
-    Store Managers & System Administrators additionally view the RBAC matrix and security log.
-    """
+def _build_transactions_context(request):
     txn_q = request.GET.get('txn_q', '').strip()
     txn_status = request.GET.get('txn_status', '').strip()
     txn_role = request.GET.get('txn_role', '').strip()
@@ -704,7 +702,7 @@ def transactions_history_view(request):
     if parsed_max is not None:
         transactions = transactions.filter(total_ingredient_cost__lte=parsed_max)
 
-    transactions = transactions[:50]
+    transactions = list(transactions[:50])
 
     audit_action = request.GET.get('audit_action', '').strip()
     audit_q = request.GET.get('audit_q', '').strip()
@@ -714,24 +712,23 @@ def transactions_history_view(request):
     audit_to = request.GET.get('audit_to', '').strip()
 
     audit_logs = InventoryAuditLog.objects.select_related('actor')
-    valid_actions = {choice for choice, _label in InventoryAuditLog.ActionType.choices}
-    if audit_action in valid_actions:
+    if audit_action in {choice for choice, _label in InventoryAuditLog.ActionType.choices}:
         audit_logs = audit_logs.filter(action_type=audit_action)
     else:
         audit_action = ''
     if audit_q:
         audit_logs = audit_logs.filter(
-            Q(actor__full_name__icontains=audit_q)
-            | Q(actor__account_id__icontains=audit_q)
-            | Q(target_label__icontains=audit_q)
+            Q(target_label__icontains=audit_q)
             | Q(summary__icontains=audit_q)
+            | Q(actor__full_name__icontains=audit_q)
+            | Q(actor__account_id__icontains=audit_q)
         )
     if audit_role in valid_roles:
-        audit_logs = audit_logs.filter(actor_role=audit_role)
+        audit_logs = audit_logs.filter(Q(actor_role=audit_role) | Q(actor__role=audit_role))
     else:
         audit_role = ''
     if audit_position:
-        audit_logs = audit_logs.filter(actor_job_position=audit_position)
+        audit_logs = audit_logs.filter(Q(actor_job_position=audit_position) | Q(actor__job_position=audit_position))
     parsed_audit_from = _parse_date_param(audit_from)
     parsed_audit_to = _parse_date_param(audit_to)
     if parsed_audit_from:
@@ -741,17 +738,18 @@ def transactions_history_view(request):
     audit_logs = list(audit_logs[:60])
 
     can_view_security = request.user.has_capability('view_security_audit')
-    sec_event = request.GET.get('sec_event', '').strip()
-    sec_q = request.GET.get('sec_q', '').strip()
-    sec_role = request.GET.get('sec_role', '').strip()
-    sec_position = request.GET.get('sec_position', '').strip()
-    sec_from = request.GET.get('sec_from', '').strip()
-    sec_to = request.GET.get('sec_to', '').strip()
     security_logs = []
+    sec_event = sec_q = sec_role = sec_position = sec_from = sec_to = ''
     if can_view_security:
+        sec_event = request.GET.get('sec_event', '').strip()
+        sec_q = request.GET.get('sec_q', '').strip()
+        sec_role = request.GET.get('sec_role', '').strip()
+        sec_position = request.GET.get('sec_position', '').strip()
+        sec_from = request.GET.get('sec_from', '').strip()
+        sec_to = request.GET.get('sec_to', '').strip()
+
         security_logs = SecurityAuditLog.objects.select_related('user')
-        valid_events = {choice for choice, _label in SecurityAuditLog.EventType.choices}
-        if sec_event in valid_events:
+        if sec_event in {choice for choice, _label in SecurityAuditLog.EventType.choices}:
             security_logs = security_logs.filter(event_type=sec_event)
         else:
             sec_event = ''
@@ -762,11 +760,11 @@ def transactions_history_view(request):
                 | Q(ip_address__icontains=sec_q)
             )
         if sec_role in valid_roles:
-            security_logs = security_logs.filter(actor_role=sec_role)
+            security_logs = security_logs.filter(Q(actor_role=sec_role) | Q(user__role=sec_role))
         else:
             sec_role = ''
         if sec_position:
-            security_logs = security_logs.filter(actor_job_position=sec_position)
+            security_logs = security_logs.filter(Q(actor_job_position=sec_position) | Q(user__job_position=sec_position))
         parsed_sec_from = _parse_date_param(sec_from)
         parsed_sec_to = _parse_date_param(sec_to)
         if parsed_sec_from:
@@ -775,9 +773,7 @@ def transactions_history_view(request):
             security_logs = security_logs.filter(created_at__date__lte=parsed_sec_to)
         security_logs = list(security_logs[:60])
 
-    return render(request, 'inventory/transactions.html', {
-        'active_nav': 'transactions',
-        'breadcrumb_label': 'Transactions & audit log',
+    return {
         'transactions': transactions,
         'txn_date_groups': _group_logs_by_date(transactions),
         'audit_logs': audit_logs,
@@ -791,28 +787,72 @@ def transactions_history_view(request):
         'role_choices': _role_choices(),
         'position_choices': _position_choices(),
         'filters': {
-            'txn_q': txn_q,
-            'txn_status': txn_status,
-            'txn_role': txn_role,
-            'txn_position': txn_position,
-            'txn_from': txn_from,
-            'txn_to': txn_to,
-            'total_min': total_min,
-            'total_max': total_max,
-            'audit_action': audit_action,
-            'audit_q': audit_q,
-            'audit_role': audit_role,
-            'audit_position': audit_position,
-            'audit_from': audit_from,
-            'audit_to': audit_to,
-            'sec_event': sec_event,
-            'sec_q': sec_q,
-            'sec_role': sec_role,
-            'sec_position': sec_position,
-            'sec_from': sec_from,
-            'sec_to': sec_to,
+            'txn_q': txn_q, 'txn_status': txn_status, 'txn_role': txn_role, 'txn_position': txn_position,
+            'txn_from': txn_from, 'txn_to': txn_to, 'total_min': total_min, 'total_max': total_max,
+            'audit_action': audit_action, 'audit_q': audit_q, 'audit_role': audit_role, 'audit_position': audit_position,
+            'audit_from': audit_from, 'audit_to': audit_to,
+            'sec_event': sec_event, 'sec_q': sec_q, 'sec_role': sec_role, 'sec_position': sec_position,
+            'sec_from': sec_from, 'sec_to': sec_to,
         },
+    }
+
+
+@capability_required('view_transactions')
+@require_GET
+def transactions_history_view(request):
+    ctx = _build_transactions_context(request)
+    return render(request, 'inventory/transactions.html', {
+        'active_nav': 'transactions',
+        'breadcrumb_label': 'Transactions & audit log',
+        **ctx,
     })
+
+
+@capability_required('view_transactions')
+@require_GET
+def transactions_export_view(request):
+    fmt = request.GET.get('format', '').lower().strip()
+    if fmt not in {'pdf', 'excel'}:
+        return HttpResponseBadRequest('Unsupported export format.')
+    ctx = _build_transactions_context(request)
+    generated_at = timezone.localtime()
+    stamp = generated_at.strftime('%Y%m%d-%H%M')
+    filters = ctx['filters']
+    active_filters = [f"{k}={v}" for k, v in filters.items() if v]
+    filters_label = 'Filters: ' + (', '.join(active_filters) if active_filters else 'All records (current export scope)')
+
+    if fmt == 'excel':
+        buf = build_transactions_workbook(
+            transactions=ctx['transactions'],
+            audit_logs=ctx['audit_logs'],
+            generated_at=generated_at,
+            filters_label=filters_label,
+        )
+        return excel_response(buf, f'gerrys-transactions-records-{stamp}.xlsx')
+
+    from .exports import _money
+    txn_rows = []
+    for t in ctx['transactions']:
+        dishes = ', '.join(f"{d.get('name','Dish')} x{d.get('qty',0)}" for d in (t.dish_orders_snapshot or []))
+        txn_rows.append([
+            t.reference_code,
+            timezone.localtime(t.created_at).strftime('%Y-%m-%d %I:%M %p'),
+            t.performed_by.full_name,
+            dishes[:60],
+            f"PHP {_money(t.total_ingredient_cost):,.2f}",
+            'Reversed' if t.is_reversed else 'Completed',
+        ])
+    audit_rows = [[
+        timezone.localtime(l.created_at).strftime('%Y-%m-%d %I:%M %p'),
+        l.get_action_type_display(),
+        l.actor.full_name,
+        l.target_label[:40],
+    ] for l in ctx['audit_logs']]
+    sections = [
+        {'heading': 'Deduction Ledger', 'headers': ['Ref', 'Date/Time', 'Performed By', 'Dishes', 'Total', 'Status'], 'rows': txn_rows},
+        {'heading': 'Inventory Audit Trail', 'headers': ['Date/Time', 'Action', 'Actor', 'Target'], 'rows': audit_rows},
+    ]
+    return _pdf_response(f'gerrys-transactions-records-{stamp}.pdf', "Gerry's Grill SM City Lucena - Transaction Records & Audit", filters_label, sections)
 
 
 def error_403_view(request, exception=None):

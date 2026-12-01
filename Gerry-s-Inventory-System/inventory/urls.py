@@ -17,4 +17,5 @@ urlpatterns = [
     path('menu-recipes/', views.menu_recipes_view, name='menu_recipes'),
     path('menu-recipes/<int:dish_id>/update/', views.recipe_update_view, name='recipe_update'),
     path('transactions/', views.transactions_history_view, name='transactions'),
+    path('transactions/export/', views.transactions_export_view, name='transactions_export'),
 ]

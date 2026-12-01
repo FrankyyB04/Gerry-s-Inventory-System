@@ -6,13 +6,13 @@
 {% block content %}
   <div class="page-header">
     <div>
-      <p class="page-eyebrow">SYSTEM ADMINISTRATOR</p>
+      <p class="page-eyebrow">SYSTEM ANALYTICS</p>
       <h1 class="page-title">Branch Analysis &amp; Administration</h1>
       <p class="page-subtitle">Live inventory valuation, deduction activity, employee usage and stock health for SM City Lucena.</p>
     </div>
     <div class="page-actions">
-      <a href="{% url 'system_admin:accounts' %}" class="btn btn-primary">Manage staff accounts</a>
-      <a href="{% url 'inventory:transactions' %}" class="btn btn-outline">Transactions &amp; audit</a>
+      <a href="{% url 'system_admin:dashboard_export' %}?format=pdf" class="btn btn-outline">Download PDF</a>
+      <a href="{% url 'system_admin:dashboard_export' %}?format=excel" class="btn btn-outline">Download Excel</a>
     </div>
   </div>
 

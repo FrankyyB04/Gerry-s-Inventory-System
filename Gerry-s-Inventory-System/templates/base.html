@@ -70,7 +70,7 @@
                 <span class="sidebar-hide-collapsed">Inventory</span>
               </span>
               {% if branch_alert_count %}
-              <span class="sidebar-alert-pill sidebar-hide-collapsed">{{ branch_alert_count }}</span>
+              <span class="sidebar-alert-pill">{{ branch_alert_count }}</span>
               {% endif %}
             </a>
 
@@ -199,7 +199,7 @@
           </svg>
         </button>
         <nav class="breadcrumb-trail" aria-label="Breadcrumb">
-          <span>Workspace</span>
+          <span>{{ breadcrumb_section|default:"Workspace" }}</span>
           <span>/</span>
           <span class="breadcrumb-current">{{ breadcrumb_label|default:"Dashboard" }}</span>
         </nav>
@@ -227,7 +227,7 @@
             </div>
             <div class="notif-list">
               {% for item in branch_alert_items %}
-              <div class="notif-item">
+              <a href="{% url 'inventory:inventory_list' %}?q={{ item.item_code|urlencode }}" class="notif-item">
                 <div>
                   <strong>{{ item.name }}</strong><br>
                   <span class="notif-item-meta">On hand: {{ item.display_stock_qty }} {{ item.unit }} / Par: {{ item.display_min_par }} {{ item.unit }}</span>
@@ -237,7 +237,7 @@
                 {% else %}
                 <span class="status-pill status-pill-warning">Running out</span>
                 {% endif %}
-              </div>
+              </a>
               {% empty %}
               <div class="notif-empty">All SM City Lucena stock items are healthy.</div>
               {% endfor %}
