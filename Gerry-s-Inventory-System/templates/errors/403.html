@@ -1,0 +1,20 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>403 Forbidden — Gerry's Grill SM City Lucena</title>
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="error-page">
+  <div class="panel-card error-card">
+    <p class="page-eyebrow">HTTP 403 &middot; ACCESS DENIED</p>
+    <h1 class="page-title error-title">Authorization Restricted</h1>
+    <p class="page-subtitle error-detail">
+      {{ error_detail|default:"Your account does not have authorization for this operation. This attempt has been logged in the SM City Lucena security audit trail." }}
+    </p>
+    <a href="{% url 'inventory:dashboard' %}" class="btn btn-primary">Return to Workspace</a>
+  </div>
+</body>
+</html>

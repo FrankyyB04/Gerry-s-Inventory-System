@@ -1,0 +1,184 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}System Analytics — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">SYSTEM ANALYTICS</p>
+      <h1 class="page-title">Branch Analysis &amp; Administration</h1>
+      <p class="page-subtitle">Live inventory valuation, deduction activity, employee usage and stock health for SM City Lucena.</p>
+    </div>
+    <div class="page-actions">
+      <a href="{% url 'system_admin:dashboard_export' %}?format=pdf" class="btn btn-outline">Download PDF</a>
+      <a href="{% url 'system_admin:dashboard_export' %}?format=excel" class="btn btn-outline">Download Excel</a>
+    </div>
+  </div>
+
+  <div class="kpi-grid-4">
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Total inventory value (on hand)</span>
+        <span class="kpi-icon-badge">&#8369;</span>
+      </div>
+      <div class="kpi-value">&#8369;{{ kpis.total_value|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">Across {{ kpis.total_items }} ingredients</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Active staff accounts</span>
+        <span class="kpi-icon-badge">&#128101;</span>
+      </div>
+      <div class="kpi-value">{{ staff_active }} active</div>
+      <div class="kpi-helper">{{ staff_total }} staff &middot; {{ manager_total }} store manager(s) &middot; {{ admin_total }} admin</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Deduction transactions</span>
+        <span class="kpi-icon-badge">&#8635;</span>
+      </div>
+      <div class="kpi-value">{{ transaction_total }}</div>
+      <div class="kpi-helper">{{ reversed_total }} reversed &middot; {{ kpis.alert_count }} stock alerts</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Value deducted (last 30 days)</span>
+        <span class="kpi-icon-badge">&#128200;</span>
+      </div>
+      <div class="kpi-value is-critical">&#8369;{{ cost_30_days|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">All-time deducted: &#8369;{{ total_deducted_cost|floatformat:2|intcomma }}</div>
+    </div>
+  </div>
+
+  <div class="panel-grid-equal">
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Deduction activity &mdash; last 7 days</h2>
+          <p class="panel-desc">Number of confirmed deductions and their ingredient cost per day</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for day in daily_trend %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ day.label }} <span class="item-sub-code">{{ day.date }}</span></span>
+            <strong>{{ day.count }} txn &middot; &#8369;{{ day.cost|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ day.bar_pct }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Top consumed ingredients</h2>
+          <p class="panel-desc">Highest ingredient cost deducted in the last 30 days</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for row in top_consumed %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ row.ingredient_name_snapshot }}</span>
+            <strong>&#8369;{{ row.total_cost|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ row.bar_pct }}"></div>
+          </div>
+        </div>
+        {% empty %}
+        <p class="empty-note">No ingredient deductions recorded in the last 30 days.</p>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row">
+        <span>Based on completed (non-reversed) deductions</span>
+        <a href="{% url 'inventory:transactions' %}" class="text-link-crimson">Open ledger &rarr;</a>
+      </div>
+    </section>
+  </div>
+
+  <div class="panel-grid-weighted">
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Live department valuation</h2>
+          <p class="panel-desc">9 storage areas ranked by live stock valuation &mdash; portfolio share and low-stock health</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for dept in kpis.departments_breakdown %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ dept.name }}</span>
+            <strong>&#8369;{{ dept.value|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ dept.bar_pct }}"></div>
+          </div>
+          <div class="dept-bar-sub">
+            <span>{{ dept.share_pct|floatformat:2 }}% of portfolio stock value</span>
+            <span>{{ dept.alert_count }} low-stock alert(s)</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row">
+        <span>{{ kpis.departments_breakdown|length }} storage departments synced</span>
+        <a href="{% url 'inventory:inventory_list' %}" class="text-link-crimson">Open inventory &rarr;</a>
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Employee deduction activity</h2>
+          <p class="panel-desc">Completed and reversed transactions in the last 30 days</p>
+        </div>
+        <span class="status-pill status-pill-positive">Live</span>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Deductions</th>
+              <th>Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in employee_activity %}
+            <tr>
+              <td>
+                <span class="item-primary-name">{{ row.performed_by__full_name }}</span>
+                <span class="item-sub-code">{{ row.performed_by__account_id }} &middot; {{ row.performed_by__job_position }}</span>
+              </td>
+              <td><strong>{{ row.deductions }}</strong></td>
+              <td>&#8369;{{ row.cost|floatformat:2|intcomma }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="3" class="empty-cell">No deduction activity recorded in the last 30 days.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+{% endblock %}

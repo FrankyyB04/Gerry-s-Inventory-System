@@ -1,0 +1,315 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}Inventory — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">SM CITY LUCENA STOCKROOM</p>
+      <h1 class="page-title">Raw Ingredients &amp; Branch Inventory</h1>
+      {% if request.user.is_store_manager %}
+      <p class="page-subtitle">Add, edit, or delete inventory items, and manage stock levels, minimum par, and average costs.</p>
+      {% else %}
+      <p class="page-subtitle">Stock on hand, unit measurements, moving average item prices, and automatic low-stock alerts.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- 4 Summary KPI Cards -->
+  <div class="kpi-grid-4">
+    <div class="kpi-card">
+      <span class="kpi-label">Total inventory value</span>
+      <div class="kpi-value">&#8369;{{ kpis.total_value|floatformat:2|intcomma }}</div>
+      <span class="kpi-helper">Across {{ kpis.total_items }} inventory items</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Healthy stock</span>
+      <div class="kpi-value is-positive">{{ kpis.healthy_count }} items</div>
+      <span class="kpi-helper">{{ kpis.healthy_pct }}% of total inventory</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Running out</span>
+      <div class="kpi-value is-warning">{{ kpis.running_out_count }} items</div>
+      <span class="kpi-helper">At or below minimum par</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Out of stock</span>
+      <div class="kpi-value is-critical">{{ kpis.out_of_stock_count }} items</div>
+      <span class="kpi-helper">Replenishment required</span>
+    </div>
+  </div>
+
+  <!-- Filter & Inventory Table Card -->
+  <section class="table-card">
+    <form method="get" action="{% url 'inventory:inventory_list' %}" class="filter-toolbar">
+      <div class="filter-inputs-group">
+        <input type="text" name="q" value="{{ search_q }}" class="search-input" placeholder="Search ingredient, bar item, or code">
+
+        <select name="department" class="select-input" aria-label="Filter by department">
+          <option value="">All departments</option>
+          {% for dept in departments %}
+          <option value="{{ dept.code }}" {% if dept_filter == dept.code %}selected{% endif %}>{{ dept.name }}</option>
+          {% endfor %}
+        </select>
+
+        <select name="status" class="select-input" aria-label="Filter by stock status">
+          <option value="">All stock statuses</option>
+          <option value="ALERTS" {% if status_filter == 'ALERTS' %}selected{% endif %}>Needs attention (running out + out of stock)</option>
+          <option value="IN_STOCK" {% if status_filter == 'IN_STOCK' %}selected{% endif %}>In stock</option>
+          <option value="RUNNING_OUT" {% if status_filter == 'RUNNING_OUT' %}selected{% endif %}>Running out</option>
+          <option value="OUT_OF_STOCK" {% if status_filter == 'OUT_OF_STOCK' %}selected{% endif %}>Out of stock</option>
+        </select>
+
+        <button type="submit" class="btn btn-outline">Apply filters</button>
+        {% if search_q or dept_filter or status_filter %}
+        <a href="{% url 'inventory:inventory_list' %}" class="btn btn-outline">Reset</a>
+        {% endif %}
+      </div>
+
+      {% if request.user.is_store_manager %}
+      <button type="button" class="btn btn-primary" id="openAddItemModalBtn">+ Add item</button>
+      {% endif %}
+    </form>
+
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Raw ingredient / item</th>
+            <th>Department</th>
+            <th>Unit</th>
+            <th>Stock on hand</th>
+            <th>Min. par</th>
+            <th>Avg. price / item</th>
+            <th>Total stock value</th>
+            <th>Stock status</th>
+            {% if request.user.is_store_manager %}
+            <th>Actions</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in page_obj %}
+          <tr>
+            <td>
+              <span class="item-primary-name">{{ item.name }}</span>
+              <span class="item-sub-code">{{ item.item_code }}</span>
+            </td>
+            <td>{{ item.department.name }}</td>
+            <td>{{ item.unit }}</td>
+            <td><span class="stock-qty-badge">{{ item.display_stock_qty }}</span></td>
+            <td>{{ item.display_min_par }} {{ item.unit }}</td>
+            <td>&#8369;{{ item.average_price|floatformat:2|intcomma }}</td>
+            <td><strong>&#8369;{{ item.total_stock_value|floatformat:2|intcomma }}</strong></td>
+            <td>
+              {% if item.stock_status == 'OUT_OF_STOCK' %}
+                <span class="status-pill status-pill-critical">Out of stock</span>
+              {% elif item.stock_status == 'RUNNING_OUT' %}
+                <span class="status-pill status-pill-warning">Running out</span>
+              {% else %}
+                <span class="status-pill status-pill-positive">In stock</span>
+              {% endif %}
+            </td>
+            {% if request.user.is_store_manager %}
+            <td>
+              <div class="table-actions-cell">
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm js-open-edit-item"
+                  data-edit-url="{% url 'inventory:ingredient_edit' item.pk %}"
+                  data-code="{{ item.item_code }}"
+                  data-name="{{ item.name }}"
+                  data-dept-id="{{ item.department_id }}"
+                  data-unit="{{ item.unit }}"
+                  data-stock="{{ item.stock_on_hand }}"
+                  data-par="{{ item.minimum_par }}"
+                  data-price="{{ item.average_price }}"
+                >Edit item</button>
+                <button
+                  type="button"
+                  class="btn btn-danger-soft btn-sm js-open-delete-item"
+                  data-delete-url="{% url 'inventory:ingredient_delete' item.pk %}"
+                  data-code="{{ item.item_code }}"
+                  data-name="{{ item.name }}"
+                >Delete</button>
+              </div>
+            </td>
+            {% endif %}
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="{% if request.user.is_store_manager %}9{% else %}8{% endif %}" class="u-center-cell u-pad-32">
+              No ingredients matched your current search or filter criteria.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination-bar">
+      <span>
+        {% if total_filtered %}
+          Showing {{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ total_filtered }} items
+        {% else %}
+          Showing 0 items
+        {% endif %}
+      </span>
+      <div class="pagination-buttons">
+        {% if page_obj.has_previous %}
+          <a href="?page={{ page_obj.previous_page_number }}&q={{ search_q|urlencode }}&department={{ dept_filter|urlencode }}&status={{ status_filter|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+        {% else %}
+          <button type="button" class="btn btn-outline btn-sm" disabled>Previous</button>
+        {% endif %}
+
+        {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}&q={{ search_q|urlencode }}&department={{ dept_filter|urlencode }}&status={{ status_filter|urlencode }}" class="btn btn-outline btn-sm">Next &rarr;</a>
+        {% else %}
+          <button type="button" class="btn btn-outline btn-sm" disabled>Next &rarr;</button>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  {% if request.user.is_store_manager %}
+  <!-- Add Item Modal (Store Manager Only) -->
+  <div class="modal-backdrop" id="addItemModal" role="dialog" aria-modal="true" aria-labelledby="addItemModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="addItemModalTitle">Add Raw Ingredient / Inventory Item</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="addItemModal">&times;</button>
+      </div>
+      <form method="post" action="{% url 'inventory:ingredient_create' %}">
+        {% csrf_token %}
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Item Code *</label>
+              {{ add_form.item_code }}
+            </div>
+            <div class="form-group">
+              <label class="form-label">Department *</label>
+              {{ add_form.department }}
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ingredient / Item Name *</label>
+            {{ add_form.name }}
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Unit of Measurement *</label>
+              {{ add_form.unit }}
+            </div>
+            <div class="form-group">
+              <label class="form-label">Initial Stock on Hand *</label>
+              {{ add_form.stock_on_hand }}
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Minimum Par Level *</label>
+              {{ add_form.minimum_par }}
+            </div>
+            <div class="form-group">
+              <label class="form-label">Average Unit Price (&#8369;) *</label>
+              {{ add_form.average_price }}
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="addItemModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Ingredient</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Item Modal (Store Manager Only) -->
+  <div class="modal-backdrop" id="editItemModal" role="dialog" aria-modal="true" aria-labelledby="editItemModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="editItemModalTitle">Edit Ingredient &amp; Stock Level</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="editItemModal">&times;</button>
+      </div>
+      <form method="post" id="editItemForm" action="">
+        {% csrf_token %}
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Item Code *</label>
+              <input type="text" name="item_code" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Department *</label>
+              <select name="department" class="form-control" required>
+                {% for dept in departments %}
+                <option value="{{ dept.id }}">{{ dept.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ingredient / Item Name *</label>
+            <input type="text" name="name" class="form-control" required>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Unit of Measurement *</label>
+              <input type="text" name="unit" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Stock on Hand *</label>
+              <input type="number" name="stock_on_hand" step="0.001" min="0" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label">Minimum Par Level *</label>
+              <input type="number" name="minimum_par" step="0.001" min="0" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Average Unit Price (&#8369;) *</label>
+              <input type="number" name="average_price" step="0.01" min="0" class="form-control" required>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="editItemModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Update Record</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal (Store Manager Only) -->
+  <div class="modal-backdrop" id="deleteItemModal" role="dialog" aria-modal="true" aria-labelledby="deleteItemModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="deleteItemModalTitle">Delete Inventory Item</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="deleteItemModal">&times;</button>
+      </div>
+      <form method="post" id="deleteItemForm" action="">
+        {% csrf_token %}
+        <div class="modal-body">
+          <p class="u-m-0 u-fs-14">
+            Are you sure you want to permanently remove <strong id="deleteItemNameLabel"></strong> from the SM City Lucena stockroom?
+          </p>
+          <p class="u-m-0 u-fs-12 u-muted">
+            Note: Items referenced by active disclosed recipes or historical deduction logs are protected from deletion.
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="deleteItemModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Confirm Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/inventory.js' %}" defer></script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>500 Server Error — Gerry's Grill SM City Lucena</title>
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="error-page">
+  <div class="panel-card error-card">
+    <p class="page-eyebrow">HTTP 500 · SYSTEM NOTICE</p>
+    <h1 class="page-title error-title">Unexpected Server Error</h1>
+    <p class="page-subtitle error-detail">
+      An unexpected error occurred while processing your request. No partial inventory deductions were saved.
+    </p>
+    <a href="{% url 'inventory:dashboard' %}" class="btn btn-primary">Return to Dashboard</a>
+  </div>
+</body>
+</html>

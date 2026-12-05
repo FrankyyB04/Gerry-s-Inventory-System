@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}Security Events — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">SECURITY EVENTS</p>
+      <h1 class="page-title">Authentication &amp; Authorization Security Events</h1>
+      <p class="page-subtitle">Sign-ins, lockouts, blocked registrations and unauthorized access attempts across branch accounts.</p>
+    </div>
+    <div class="page-actions">
+      <a href="{% url 'system_admin:dashboard' %}" class="btn btn-outline">Back to system analytics</a>
+    </div>
+  </div>
+
+  <section class="table-card u-mt-24">
+    <div class="filter-toolbar">
+      <div>
+        <h2 class="panel-title">Security event log</h2>
+        <p class="panel-desc">Most recent sign-ins, lockouts, blocked registrations and unauthorized access attempts.</p>
+      </div>
+    </div>
+
+    <form method="get" action="{% url 'system_admin:security' %}" class="filter-toolbar filter-form">
+      <input type="text" name="sec_q" value="{{ sec_q }}" class="search-input" placeholder="Account ID, IP address or details">
+      <select name="sec_event" class="select-input" aria-label="Filter by security event">
+        <option value="">All security events</option>
+        {% for value, label in security_event_choices %}
+        <option value="{{ value }}" {% if sec_event == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="sec_role" class="select-input" aria-label="Filter by actor role">
+        {% for value, label in role_choices %}
+        <option value="{{ value }}" {% if sec_role == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="sec_position" class="select-input" aria-label="Filter by actor job position">
+        {% for value, label in position_choices %}
+        <option value="{{ value }}" {% if sec_position == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <div class="filter-date-pair">
+        <label class="filter-label" for="sec_from">From</label>
+        <input type="date" id="sec_from" name="sec_from" value="{{ sec_from }}" class="date-input">
+        <label class="filter-label" for="sec_to">To</label>
+        <input type="date" id="sec_to" name="sec_to" value="{{ sec_to }}" class="date-input">
+      </div>
+      <button type="submit" class="btn btn-outline">Apply filters</button>
+      <a href="{% url 'system_admin:security' %}" class="btn btn-outline">Reset</a>
+    </form>
+
+    <div class="table-responsive log-scroll-area">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Event</th>
+            <th>Account ID</th>
+            <th>Role / Position</th>
+            <th>IP address</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for group in security_date_groups %}
+          <tr class="log-date-row">
+            <td colspan="6">{{ group.date|date:"l, F j, Y" }}</td>
+          </tr>
+          {% for slog in group.logs %}
+          <tr>
+            <td class="u-nowrap">{{ slog.created_at|date:"M j, Y · g:i A" }}</td>
+            <td>
+              {% if slog.event_type == 'ACCESS_DENIED' or slog.event_type == 'LOGIN_LOCKED' or slog.event_type == 'REGISTRATION_BLOCKED' or slog.event_type == 'SESSION_REVOKED' %}
+                <span class="status-pill status-pill-critical">{{ slog.get_event_type_display }}</span>
+              {% elif slog.event_type == 'LOGIN_FAILED' or slog.event_type == 'SESSION_TIMEOUT' %}
+                <span class="status-pill status-pill-warning">{{ slog.get_event_type_display }}</span>
+              {% else %}
+                <span class="status-pill status-pill-positive">{{ slog.get_event_type_display }}</span>
+              {% endif %}
+            </td>
+            <td><strong>{{ slog.account_id_attempted|default:"—" }}</strong></td>
+            <td>{{ slog.actor_role|default:"—" }}<span class="item-sub-code">{{ slog.actor_job_position|default:"" }}</span></td>
+            <td>{{ slog.ip_address|default:"—" }}</td>
+            <td>{{ slog.detail }}</td>
+          </tr>
+          {% endfor %}
+          {% empty %}
+          <tr>
+            <td colspan="6" class="empty-cell">No security events recorded yet.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

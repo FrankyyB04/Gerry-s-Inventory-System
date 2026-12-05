@@ -1,0 +1,285 @@
+{% extends 'base.html' %}
+{% load humanize %}
+
+{% block title %}Dashboard — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  {% if request.user.is_store_manager %}
+  <!-- STORE MANAGER DASHBOARD -->
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">STORE MANAGER DASHBOARD</p>
+      <h1 class="page-title">Manager Analytics &amp; Cost Control</h1>
+      <p class="page-subtitle">Monitor inventory value, item costs, stock alerts, and dish ingredients for SM City Lucena.</p>
+    </div>
+    <div class="page-actions">
+      <a href="{% url 'inventory:dish_orders' %}" class="btn btn-primary">Calculate dish order ingredients &rarr;</a>
+      <a href="{% url 'inventory:menu_recipes' %}" class="btn btn-outline">Edit dish recipes</a>
+    </div>
+  </div>
+
+  <!-- 4 Manager KPI Cards -->
+  <div class="kpi-grid-4">
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Total inventory value (on hand)</span>
+        <span class="kpi-icon-badge">&#8369;</span>
+      </div>
+      <div class="kpi-value">&#8369;{{ kpis.total_value|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">Across {{ kpis.total_items }} items</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Average price per item</span>
+        <span class="kpi-icon-badge">&#9776;</span>
+      </div>
+      <div class="kpi-value">&#8369;{{ kpis.avg_price|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">Moving average unit cost</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Menu catalog &amp; recipes</span>
+        <span class="kpi-icon-badge">&#128214;</span>
+      </div>
+      <div class="kpi-value">{{ total_dishes }} dishes</div>
+      <div class="kpi-helper">{{ recipes_disclosed }} recipes disclosed</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Stock alerts</span>
+        <span class="kpi-icon-badge">&#128276;</span>
+      </div>
+      <div class="kpi-value is-critical">{{ kpis.alert_count }} items</div>
+      <div class="kpi-helper">{{ kpis.out_of_stock_count }} out of stock &middot; {{ kpis.running_out_count }} running out</div>
+    </div>
+  </div>
+
+  {% else %}
+  <!-- STAFF DASHBOARD -->
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">STAFF PREP &amp; STOCK MONITOR</p>
+      <h1 class="page-title">Staff Stock Monitor &amp; Prep Station</h1>
+      <p class="page-subtitle">Monitor running-out / out-of-stock notifications, check stock on hand, and calculate ingredients needed for orders.</p>
+    </div>
+    <div class="page-actions">
+      <a href="{% url 'inventory:dish_orders' %}" class="btn btn-primary">Calculate dish order ingredients &rarr;</a>
+    </div>
+  </div>
+
+  <!-- 3 Staff KPI Cards -->
+  <div class="kpi-grid-3">
+    <a href="{% url 'inventory:inventory_list' %}?status=ALERTS" class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Items running out / out of stock</span>
+        <span class="kpi-icon-badge">&#9888;</span>
+      </div>
+      <div class="kpi-value is-critical">{{ kpis.alert_count }} items</div>
+      <div class="kpi-helper">{{ kpis.out_of_stock_count }} out of stock &middot; {{ kpis.running_out_count }} running out</div>
+    </a>
+
+    <div class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Total inventory value (on hand)</span>
+        <span class="kpi-icon-badge">&#8369;</span>
+      </div>
+      <div class="kpi-value">&#8369;{{ kpis.total_value|floatformat:2|intcomma }}</div>
+      <div class="kpi-helper">Across {{ kpis.total_items }} SM City Lucena items</div>
+    </div>
+
+    <a href="{% url 'inventory:dish_orders' %}" class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-label">Queued dish orders</span>
+        <span class="kpi-icon-badge">&#128203;</span>
+      </div>
+      <div class="kpi-value">{{ queued_orders_count }} orders</div>
+      <div class="kpi-helper">Click to edit dish order quantities</div>
+    </a>
+  </div>
+  {% endif %}
+
+  <!-- Middle Equal Row: Live Stock Health + Inventory Health Summary -->
+  <div class="panel-grid-equal">
+    <!-- Left Panel: Live Stock Health -->
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Live Stock Health</h2>
+          <p class="panel-desc">On hand vs. minimum par &middot; {{ live_filter_label }}</p>
+        </div>
+      </div>
+
+      <form method="get" action="{% url 'inventory:dashboard' %}" class="filter-form">
+        <select name="live_dept" class="select-input" aria-label="Filter live stock department">
+          <option value="meat_seafood" {% if live_filter == 'meat_seafood' %}selected{% endif %}>All live stock (meat, poultry &amp; seafood)</option>
+          <option value="all" {% if live_filter == 'all' %}selected{% endif %}>All branch departments ({{ kpis.total_items }} items)</option>
+          {% for dept in departments %}
+          <option value="{{ dept.code }}" {% if live_filter == dept.code %}selected{% endif %}>{{ dept.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-outline">Filter</button>
+      </form>
+
+      <div class="live-stock-list">
+        {% for item in live_items %}
+        <div class="live-stock-row {% if item.stock_status == 'OUT_OF_STOCK' %}is-critical{% endif %}">
+          <div class="live-stock-row-top">
+            <span class="live-stock-name">{{ item.name }}</span>
+            {% if item.stock_status == 'OUT_OF_STOCK' %}
+              <span class="status-pill status-pill-critical">Out of stock</span>
+            {% elif item.stock_status == 'RUNNING_OUT' %}
+              <span class="status-pill status-pill-warning">Running out</span>
+            {% else %}
+              <span class="status-pill status-pill-positive">In stock</span>
+            {% endif %}
+          </div>
+          <div class="live-stock-meta-row">
+            <span>On hand: <strong>{{ item.display_stock_qty }} {{ item.unit }}</strong> / Min. par: {{ item.display_min_par }} {{ item.unit }} &middot; Avg: &#8369;{{ item.average_price|floatformat:2|intcomma }}</span>
+            <strong>{{ item.par_percentage }}%</strong>
+          </div>
+          <div class="progress-track">
+            {% if item.stock_status == 'OUT_OF_STOCK' %}
+              <div class="progress-fill-critical" data-bar-pct="0"></div>
+            {% elif item.stock_status == 'RUNNING_OUT' %}
+              <div class="progress-fill-warning" data-bar-pct="{{ item.par_percentage }}"></div>
+            {% else %}
+              <div class="progress-fill-positive" data-bar-pct="{{ item.par_percentage }}"></div>
+            {% endif %}
+          </div>
+        </div>
+        {% empty %}
+        <p class="u-muted u-fs-13">No stock items found for this filter.</p>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row">
+        <span>{{ live_sync_note }}</span>
+        <a href="{% url 'inventory:inventory_list' %}" class="text-link-crimson">
+          {% if request.user.is_store_manager %}Update stock &rarr;{% else %}View stock &rarr;{% endif %}
+        </a>
+      </div>
+    </section>
+
+    <!-- Right Panel: Inventory Health Summary -->
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Inventory Health Summary</h2>
+          <p class="panel-desc">Stock status across all {{ kpis.total_items }} SM City Lucena items</p>
+        </div>
+      </div>
+
+      <div class="health-tiles-grid">
+        <div class="health-tile health-tile-positive">
+          <div class="health-tile-label">Healthy stock</div>
+          <div class="health-tile-val">{{ kpis.healthy_count }} items</div>
+          <div class="health-tile-sub">{{ kpis.healthy_pct }}% of total items</div>
+        </div>
+        <div class="health-tile health-tile-warning">
+          <div class="health-tile-label">Running out</div>
+          <div class="health-tile-val">{{ kpis.running_out_count }} items</div>
+          <div class="health-tile-sub">{{ kpis.running_out_pct }}% at/below par</div>
+        </div>
+        <div class="health-tile health-tile-critical">
+          <div class="health-tile-label">Out of stock</div>
+          <div class="health-tile-val">{{ kpis.out_of_stock_count }} items</div>
+          <div class="health-tile-sub">{{ kpis.out_of_stock_pct }}% at zero stock</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="u-flex-between u-fs-12">
+          <span class="u-muted">Overall branch stock readiness</span>
+          <strong class="u-positive">{{ kpis.healthy_pct }}% healthy stock</strong>
+        </div>
+        <div class="readiness-bar">
+          <div class="readiness-seg-healthy" data-bar-pct="{{ kpis.healthy_pct }}"></div>
+          <div class="readiness-seg-warning" data-bar-pct="{{ kpis.running_out_pct }}"></div>
+          <div class="readiness-seg-critical" data-bar-pct="{{ kpis.out_of_stock_pct }}"></div>
+        </div>
+      </div>
+
+      <div class="u-fs-13 u-fw-600 u-mb-10">Top 4 highest-value stock items on hand</div>
+      <div class="top-value-list">
+        {% for top_item in kpis.top_value_items %}
+        <div class="top-value-row">
+          <div>
+            <div class="u-fw-600">{{ top_item.name }}</div>
+            <div class="u-fs-11 u-muted">{{ top_item.display_stock_qty }} {{ top_item.unit }} on hand</div>
+          </div>
+          <strong>&#8369;{{ top_item.total_stock_value|floatformat:2|intcomma }}</strong>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <!-- Lower Weighted Row: Inventory Value by Department + Running Out & Out of Stock -->
+  <div class="panel-grid-weighted">
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Inventory Value by Department</h2>
+          <p class="panel-desc">Live peso breakdown across SM City Lucena storage areas</p>
+        </div>
+      </div>
+
+      <div class="dept-bars-list">
+        {% for dept in kpis.departments_breakdown %}
+        <div>
+          <div class="dept-bar-row-top">
+            <span>{{ dept.name }}</span>
+            <strong>&#8369;{{ dept.value|floatformat:2|intcomma }}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="dept-bar-fill" data-bar-pct="{{ dept.bar_pct }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row u-mt-18">
+        <span>{{ kpis.departments_breakdown|length }} storage departments synced</span>
+        <a href="{% url 'inventory:inventory_list' %}" class="text-link-crimson">Open full inventory &rarr;</a>
+      </div>
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Running Out &amp; Out of Stock</h2>
+          <p class="panel-desc">Automatic notifications for low inventory</p>
+        </div>
+        <span class="status-pill status-pill-critical">{{ kpis.alert_count }}</span>
+      </div>
+
+      <div class="live-stock-list u-mt-4">
+        {% for alert_item in kpis.alert_items|slice:":6" %}
+        <div class="live-stock-row {% if alert_item.stock_status == 'OUT_OF_STOCK' %}is-critical{% endif %} u-pad-10-12">
+          <div class="live-stock-row-top u-mb-2">
+            <span class="live-stock-name">{{ alert_item.name }}</span>
+            {% if alert_item.stock_status == 'OUT_OF_STOCK' %}
+              <span class="status-pill status-pill-critical">Out of stock</span>
+            {% else %}
+              <span class="status-pill status-pill-warning">Running out</span>
+            {% endif %}
+          </div>
+          <div class="u-fs-12 u-muted">
+            On hand: <strong>{{ alert_item.display_stock_qty }} {{ alert_item.unit }}</strong> &middot; Min. par: {{ alert_item.display_min_par }} {{ alert_item.unit }}
+          </div>
+        </div>
+        {% empty %}
+        <p class="u-fs-13 u-muted">All items are currently above minimum par.</p>
+        {% endfor %}
+      </div>
+
+      <div class="panel-footer-row">
+        <span>Showing priority alerts</span>
+        <a href="{% url 'inventory:inventory_list' %}?status=ALERTS" class="text-link-crimson">Manage stock levels in Inventory &rarr;</a>
+      </div>
+    </section>
+  </div>
+{% endblock %}

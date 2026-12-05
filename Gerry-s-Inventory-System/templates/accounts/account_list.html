@@ -1,0 +1,163 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Staff Accounts — Gerry's Grill SM City Lucena{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <p class="page-eyebrow">STAFF ACCOUNTS</p>
+      <h1 class="page-title">Staff Account Management</h1>
+      <p class="page-subtitle">Provision, update or deactivate Store Manager and Staff accounts. The Store Manager cannot access this page.</p>
+    </div>
+    <div class="page-actions">
+      <a href="{% url 'system_admin:dashboard' %}" class="btn btn-outline">&larr; System analytics</a>
+    </div>
+  </div>
+
+  <section class="panel-card u-mb-24">
+    <div class="panel-header">
+      <div>
+        <h2 class="panel-title">
+          {% if edit_account %}Edit account {{ edit_account.account_id }}{% else %}Provision a new account{% endif %}
+        </h2>
+        <p class="panel-desc">
+          {% if edit_account %}
+            Update the employee identity, role, job position, status or reset the password. Account ID cannot be changed.
+          {% else %}
+            Accounts are created only here or by the development team. Public registration stays disabled.
+          {% endif %}
+        </p>
+      </div>
+      {% if edit_account %}
+      <a href="{% url 'system_admin:accounts' %}" class="btn btn-outline btn-sm">Cancel edit</a>
+      {% endif %}
+    </div>
+
+    {% if form.errors %}
+    <div class="auth-alert auth-alert-error" role="alert">
+      Please correct the highlighted fields:
+      {% for field in form %}{% for error in field.errors %}<br>{{ field.label }}: {{ error }}{% endfor %}{% endfor %}
+      {% for error in form.non_field_errors %}<br>{{ error }}{% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="post"
+          action="{% if edit_account %}{% url 'system_admin:account_update' edit_account.id %}{% else %}{% url 'system_admin:account_create' %}{% endif %}">
+      {% csrf_token %}
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="{{ form.account_id.id_for_label }}">Account ID</label>
+          {{ form.account_id }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="{{ form.full_name.id_for_label }}">Full name</label>
+          {{ form.full_name }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="{{ form.role.id_for_label }}">System role</label>
+          {{ form.role }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="{{ form.job_position.id_for_label }}">Job position</label>
+          {{ form.job_position }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="{{ form.password.id_for_label }}">
+            {% if edit_account %}New password (optional){% else %}Password{% endif %}
+          </label>
+          {{ form.password }}
+          <span class="form-help">{{ form.password.help_text }}</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="{{ form.is_active.id_for_label }}">Account status</label>
+          <label class="auth-remember-label">
+            {{ form.is_active }} <span>Account is active</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="form-actions-row">
+        {% if edit_account %}
+        <button type="submit" class="btn btn-primary">Save changes</button>
+        {% else %}
+        <button type="submit" class="btn btn-primary">Provision account</button>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="table-card">
+    <div class="filter-toolbar">
+      <form method="get" action="{% url 'system_admin:accounts' %}" class="filter-form">
+        <input type="text" name="q" value="{{ search_q }}" class="search-input" placeholder="Search account ID, name or position">
+        <select name="role" class="select-input" aria-label="Filter by role">
+          <option value="">All roles</option>
+          <option value="STAFF" {% if role_filter == 'STAFF' %}selected{% endif %}>Staff</option>
+          <option value="STORE_MANAGER" {% if role_filter == 'STORE_MANAGER' %}selected{% endif %}>Store Manager</option>
+        </select>
+        <select name="status" class="select-input" aria-label="Filter by status">
+          <option value="">All statuses</option>
+          <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
+          <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Deactivated</option>
+        </select>
+        <button type="submit" class="btn btn-outline">Filter</button>
+        <a href="{% url 'system_admin:accounts' %}" class="btn btn-outline">Reset</a>
+      </form>
+      <span class="item-sub-code">{{ total_accounts }} account{{ total_accounts|pluralize }}</span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Account ID</th>
+            <th>Employee</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Last login</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for account in accounts %}
+          <tr>
+            <td><span class="item-primary-name">{{ account.account_id }}</span></td>
+            <td>
+              <span class="item-primary-name">{{ account.full_name }}</span>
+              <span class="item-sub-code">{{ account.job_position }}</span>
+            </td>
+            <td>{{ account.get_role_display }}</td>
+            <td>
+              {% if account.is_active %}
+                <span class="status-pill status-pill-positive">Active</span>
+              {% else %}
+                <span class="status-pill status-pill-critical">Deactivated</span>
+              {% endif %}
+              {% if account.account_id in locked_account_ids %}
+                <span class="status-pill status-pill-warning">Locked</span>
+              {% endif %}
+            </td>
+            <td>{{ account.last_login|date:"M j, Y · g:i A"|default:"Never" }}</td>
+            <td>
+              <div class="table-actions-cell">
+                <a href="{% url 'system_admin:accounts' %}?edit={{ account.id }}" class="btn btn-outline btn-sm">Edit</a>
+                {% if account.account_id in locked_account_ids %}
+                <form method="post" action="{% url 'system_admin:account_unlock' account.id %}" class="u-m-0">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline btn-sm">Unlock</button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6" class="empty-cell">No accounts match this filter.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

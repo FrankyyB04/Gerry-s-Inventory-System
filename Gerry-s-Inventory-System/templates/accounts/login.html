@@ -1,0 +1,142 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — Gerry's Grill SM City Lucena Inventory System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/auth.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="auth-page">
+  <div class="auth-split">
+    <!-- Left sign-in panel -->
+    <section class="auth-left-panel">
+      <header class="auth-brand-header">
+        <img src="{% static 'images/Gerrys Grill Logo.png' %}" alt="Gerry's Grill" class="auth-brand-logo">
+      </header>
+
+      <div class="auth-form-container">
+        <h1 class="auth-heading">Welcome Back!</h1>
+        <p class="auth-description">Please enter log in details below</p>
+
+        {% if lockout_message %}
+        <div class="auth-alert auth-alert-error" role="alert">{{ lockout_message }}</div>
+        {% endif %}
+
+        {% if form.non_field_errors %}
+        <div class="auth-alert auth-alert-error" role="alert">
+          {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+        </div>
+        {% endif %}
+
+        {% if messages %}
+          {% for message in messages %}
+          <div class="auth-alert auth-alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <form method="post" action="{% url 'accounts:login' %}" class="auth-form-stack" novalidate>
+          {% csrf_token %}
+
+          <div class="auth-field-group">
+            <label for="id_account_id" class="auth-field-label">Account ID</label>
+            <div class="auth-input-wrap">
+              {{ form.account_id }}
+            </div>
+          </div>
+
+          <div class="auth-field-group">
+            <label for="id_password" class="auth-field-label">Password</label>
+            <div class="auth-input-wrap">
+              {{ form.password }}
+              <button type="button" class="auth-password-toggle" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false">
+                <svg class="auth-eye-icon auth-eye-off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+                <svg class="auth-eye-icon auth-eye-on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="auth-options-row">
+            <label class="auth-remember-label" for="id_remember_me">
+              {{ form.remember_me }}
+              <span>Remember me</span>
+            </label>
+            <button type="button" class="auth-help-link" id="forgotPwdHelpBtn">Forgot password?</button>
+          </div>
+
+          <button type="submit" class="auth-submit-btn">Log in</button>
+        </form>
+
+        <hr class="auth-divider">
+
+        <p class="auth-provision-note">
+          Authorized personnel only. Account credentials are strictly provisioned by the system developers.
+        </p>
+      </div>
+
+      <footer class="auth-footer-note">
+        © 2026 Gerry's Grill Inventory System • SM City Lucena
+      </footer>
+    </section>
+
+    <!-- Right showcase panel -->
+    <aside class="auth-right-panel" aria-label="Inventory management overview">
+      <span class="auth-deco auth-deco-1" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-2" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-3" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-4" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-5" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-6" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-7" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-8" aria-hidden="true"></span>
+      <span class="auth-deco auth-deco-9" aria-hidden="true"></span>
+
+      <div class="auth-showcase-copy">
+        <h2 class="auth-showcase-title">Inventory Management</h2>
+        <p class="auth-showcase-sub">
+          Join our platform to streamline your inventory processes, reduce costs, and enhance productivity.
+        </p>
+      </div>
+
+      <img src="{% static 'images/Angled inventory dashboard.png' %}" alt="Preview of the branch inventory dashboard" class="auth-preview-image">
+    </aside>
+  </div>
+
+  <!-- Provisioned Account Recovery Modal -->
+  <div class="modal-backdrop" id="provisioningHelpModal" role="dialog" aria-modal="true" aria-labelledby="provModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="provModalTitle">Account Provisioning &amp; Password Recovery</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="provisioningHelpModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="auth-modal-text">
+          Per SM City Lucena security policy, employee accounts and password resets are managed exclusively by the authorized System Administrator / Development Team.
+        </p>
+        <div class="auth-modal-note">
+          <strong>Need a password reset or new Account ID?</strong><br>
+          Contact your IT Administrator with your Employee Name, Assigned Role (Store Manager or Staff), and Job Position (e.g., Kitchen Staff, Bar Staff).
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="provisioningHelpModal">Understood</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="{% static 'js/sidebar.js' %}" defer></script>
+</body>
+</html>

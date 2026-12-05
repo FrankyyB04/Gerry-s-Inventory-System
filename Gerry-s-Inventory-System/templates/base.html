@@ -1,0 +1,388 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Gerry's Grill Inventory System — SM City Lucena{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <script src="{% static 'js/sidebar-init.js' %}"></script>
+  <div class="app-shell">
+    <aside class="sidebar" id="appSidebar" aria-label="Primary Workspace Navigation">
+      <div class="sidebar-top-section">
+        <div class="sidebar-brand-row">
+          <a href="{% url 'inventory:dashboard' %}" class="sidebar-brand-plate" title="Gerry's Grill SM City Lucena">
+            <img src="{% static 'images/Gerrys Grill Logo whitebg.png' %}" alt="Gerry's Grill Logo" class="sidebar-brand-img">
+            <img src="{% static 'images/Gerrys-Grill-circle-logo.png' %}" alt="Gerry's Grill Logo" class="sidebar-brand-img sidebar-brand-img-circle">
+          </a>
+          <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Collapse or expand sidebar" aria-label="Collapse or expand sidebar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <div>
+          <div class="sidebar-section-label">BRANCH INVENTORY SYSTEM</div>
+          <div class="branch-selector-box" title="SM City Lucena — Current branch">
+            <div class="sidebar-hide-collapsed">
+              <div class="branch-selector-title">SM City Lucena</div>
+              <div class="branch-selector-sub">Current branch</div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+              <circle cx="12" cy="10" r="3"></circle>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-nav-scroll">
+        <div>
+          <div class="sidebar-section-label">WORKSPACE</div>
+          <nav class="sidebar-nav-list">
+            <a href="{% url 'inventory:dashboard' %}" class="sidebar-nav-item {% if active_nav == 'dashboard' %}is-active{% endif %}" title="Dashboard">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                </svg>
+                <span class="sidebar-hide-collapsed">Dashboard</span>
+              </span>
+            </a>
+
+            <a href="{% url 'inventory:inventory_list' %}" class="sidebar-nav-item {% if active_nav == 'inventory' %}is-active{% endif %}" title="Inventory">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+                <span class="sidebar-hide-collapsed">Inventory</span>
+              </span>
+              {% if branch_alert_count %}
+              <span class="sidebar-alert-pill">{{ branch_alert_count }}</span>
+              {% endif %}
+            </a>
+
+            <a href="{% url 'inventory:dish_orders' %}" class="sidebar-nav-item {% if active_nav == 'dish_orders' %}is-active{% endif %}" title="Dish orders & ingredients">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="4" y="2" width="16" height="20" rx="2"></rect>
+                  <line x1="8" y1="6" x2="16" y2="6"></line>
+                  <line x1="8" y1="10" x2="16" y2="10"></line>
+                  <line x1="8" y1="14" x2="12" y2="14"></line>
+                </svg>
+                <span class="sidebar-hide-collapsed">Dish orders &amp; ingredients</span>
+              </span>
+            </a>
+
+            <a href="{% url 'inventory:menu_recipes' %}" class="sidebar-nav-item {% if active_nav == 'menu_recipes' %}is-active{% endif %}" title="Menu & recipes">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">Menu &amp; recipes</span>
+              </span>
+            </a>
+
+            <a href="{% url 'inventory:transactions' %}" class="sidebar-nav-item {% if active_nav == 'transactions' %}is-active{% endif %}" title="Transactions & audit log">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="1 4 1 10 7 10"></polyline>
+                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">Transactions &amp; audit</span>
+              </span>
+            </a>
+          </nav>
+        </div>
+
+        {% if request.user.is_system_admin %}
+        <div>
+          <div class="sidebar-section-label">SYSTEM ADMINISTRATION</div>
+          <nav class="sidebar-nav-list">
+            <a href="{% url 'system_admin:dashboard' %}" class="sidebar-nav-item {% if active_nav == 'system_admin' %}is-active{% endif %}" title="System analytics">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 3v18h18"></path>
+                  <path d="M7 14l3-4 3 3 4-6"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">System analytics</span>
+              </span>
+            </a>
+
+            <a href="{% url 'system_admin:accounts' %}" class="sidebar-nav-item {% if active_nav == 'accounts_admin' %}is-active{% endif %}" title="Staff accounts">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">Staff accounts</span>
+              </span>
+            </a>
+
+            <a href="{% url 'system_admin:security' %}" class="sidebar-nav-item {% if active_nav == 'security_events' %}is-active{% endif %}" title="Security events">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  <path d="M9 12l2 2 4-4"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">Security events</span>
+              </span>
+            </a>
+
+            <a href="{% url 'admin:index' %}" class="sidebar-nav-item" title="Django admin">
+              <span class="sidebar-nav-left">
+                <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                  <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                </svg>
+                <span class="sidebar-hide-collapsed">Django admin</span>
+              </span>
+            </a>
+          </nav>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="sidebar-bottom-section">
+        <div>
+          <div class="sidebar-section-label">YOUR ACCOUNT</div>
+          <div class="role-status-panel" title="{{ request.user.get_role_display }} — Authorized personnel">
+            <span class="role-status-dot"></span>
+            <div class="sidebar-hide-collapsed">
+              <div class="role-status-title">{{ request.user.get_role_display }}</div>
+              <div class="role-status-sub">Authorized personnel</div>
+            </div>
+          </div>
+        </div>
+
+        <form method="post" action="{% url 'accounts:logout' %}" class="sidebar-logout-form">
+          {% csrf_token %}
+          <button type="submit" class="sidebar-logout-btn" title="Log out">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span class="sidebar-hide-collapsed">Log out</span>
+          </button>
+        </form>
+
+        <div class="sidebar-copyright sidebar-hide-collapsed">
+          Gerry's Grill Inventory<br>© 2026 · SM City Lucena
+        </div>
+      </div>
+    </aside>
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+        <nav class="breadcrumb-trail" aria-label="Breadcrumb">
+          <span>{{ breadcrumb_section|default:"Workspace" }}</span>
+          <span>/</span>
+          <span class="breadcrumb-current">{{ breadcrumb_label|default:"Dashboard" }}</span>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <span class="topbar-date">{{ workspace_today|date:"D, M j, Y" }}</span>
+
+        <!-- Notifications Bell -->
+        <div class="notif-wrapper">
+          <button type="button" class="notif-btn" id="notifBellBtn" aria-label="Low stock notifications ({{ branch_alert_count }})">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            {% if branch_alert_count %}
+            <span class="notif-dot"></span>
+            {% endif %}
+          </button>
+
+          <div class="notif-popover" id="notifPopover" role="region" aria-label="Stock alerts">
+            <div class="notif-popover-header">
+              <span class="notif-popover-title">Stock Alerts ({{ branch_alert_count }})</span>
+              <a href="{% url 'inventory:inventory_list' %}?status=ALERTS" class="text-link-crimson notif-view-all">View all</a>
+            </div>
+            <div class="notif-list">
+              {% for item in branch_alert_items %}
+              <a href="{% url 'inventory:inventory_list' %}?q={{ item.item_code|urlencode }}" class="notif-item">
+                <div>
+                  <strong>{{ item.name }}</strong><br>
+                  <span class="notif-item-meta">On hand: {{ item.display_stock_qty }} {{ item.unit }} / Par: {{ item.display_min_par }} {{ item.unit }}</span>
+                </div>
+                {% if item.stock_status == 'OUT_OF_STOCK' %}
+                <span class="status-pill status-pill-critical">Out of stock</span>
+                {% else %}
+                <span class="status-pill status-pill-warning">Running out</span>
+                {% endif %}
+              </a>
+              {% empty %}
+              <div class="notif-empty">All SM City Lucena stock items are healthy.</div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <div class="account-menu-wrapper">
+          <button type="button" class="user-chip" id="accountMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="accountMenuPopover" title="Account menu">
+            {% if request.user.avatar_url %}
+            <img src="{{ request.user.avatar_url }}" alt="" class="user-avatar-img">
+            {% else %}
+            <img src="{% static 'images/placeholders/avatar-placeholder.svg' %}" alt="" class="user-avatar-img">
+            {% endif %}
+            <span class="user-chip-meta">
+              <span class="user-chip-name">{{ request.user.full_name }}</span>
+              <span class="user-chip-pos">{{ request.user.job_position }}</span>
+            </span>
+            <svg class="user-chip-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <div class="account-popover" id="accountMenuPopover" role="menu" aria-label="Account menu">
+            <div class="account-popover-head">
+              {% if request.user.avatar_url %}
+              <img src="{{ request.user.avatar_url }}" alt="" class="account-popover-avatar">
+              {% else %}
+              <img src="{% static 'images/placeholders/avatar-placeholder.svg' %}" alt="" class="account-popover-avatar">
+              {% endif %}
+              <div>
+                <div class="account-popover-name">{{ request.user.full_name }}</div>
+                <div class="account-popover-meta">{{ request.user.account_id }} · {{ request.user.get_role_display }}</div>
+              </div>
+            </div>
+
+            <button type="button" class="account-menu-item" id="openAvatarModalBtn" role="menuitem">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+              </svg>
+              Change profile picture
+            </button>
+
+            {% if request.user.avatar %}
+            <form method="post" action="{% url 'accounts:avatar_remove' %}" class="account-menu-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="account-menu-item account-menu-item-danger" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                  <path d="M10 11v6"></path>
+                  <path d="M14 11v6"></path>
+                </svg>
+                Remove picture
+              </button>
+            </form>
+            {% endif %}
+
+            <form method="post" action="{% url 'accounts:logout' %}" class="account-menu-form">
+              {% csrf_token %}
+              <button type="submit" class="account-menu-item account-menu-item-danger" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                  <polyline points="16 17 21 12 16 7"></polyline>
+                  <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+                Log out
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-viewport">
+      <div class="main-container">
+        {% if messages %}
+        <div class="toast-stack" id="toastStack" role="status" aria-live="polite">
+          {% for message in messages %}
+          <div class="toast toast-{{ message.tags|default:'info' }}" data-toast>
+            <span class="toast-text">{{ message }}</span>
+            <button type="button" class="toast-close" data-dismiss-toast aria-label="Dismiss notification">&times;</button>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+
+        <footer class="workspace-footer">
+          <span>© 2026 Gerry's Grill Inventory System — SM City Lucena</span>
+          <span>Account ID: {{ request.user.account_id }} · Role: {{ request.user.get_role_display }}</span>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <!-- Profile picture modal: the browser crop is a preview, the server re-validates the upload -->
+  <div class="modal-backdrop" id="avatarModal" role="dialog" aria-modal="true" aria-labelledby="avatarModalTitle">
+    <div class="modal-dialog avatar-modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="avatarModalTitle">Change profile picture</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="avatarModal" aria-label="Close">&times;</button>
+      </div>
+      <form class="modal-form" id="avatarUploadForm" method="post" action="{% url 'accounts:avatar_update' %}" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div class="modal-body">
+          <div class="avatar-error" id="avatarModalError" role="alert"></div>
+
+          <div class="avatar-dropzone" id="avatarDropzone">
+            <span class="avatar-dropzone-title">Drop an image here</span>
+            <span class="avatar-dropzone-hint">JPG, PNG or WebP · large photos are cropped to fit</span>
+            <button type="button" class="btn btn-primary" id="avatarPickBtn">Choose image</button>
+            <input type="file" id="avatarFileInput" class="avatar-file-input" accept="image/jpeg,image/png,image/webp">
+          </div>
+
+          <div class="avatar-stage" id="avatarStage">
+            <div class="avatar-crop-frame" id="avatarCropFrame" tabindex="0" role="img" aria-label="Photo crop preview">
+              <canvas class="avatar-crop-canvas" id="avatarCropCanvas" width="600" height="600"></canvas>
+            </div>
+            <p class="avatar-hint">Drag the photo to reposition it, then zoom in or out.</p>
+            <div class="avatar-zoom-row">
+              <span class="avatar-zoom-label">Zoom</span>
+              <input type="range" id="avatarZoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom the profile photo">
+              <span class="avatar-zoom-value" id="avatarZoomValue">100%</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="avatarModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="avatarSaveBtn" disabled>Save photo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="{% static 'js/sidebar.js' %}" defer></script>
+  <script src="{% static 'js/notifications.js' %}" defer></script>
+  <script src="{% static 'js/bars.js' %}" defer></script>
+  <script src="{% static 'js/modals.js' %}" defer></script>
+  <script src="{% static 'js/toasts.js' %}" defer></script>
+  <script src="{% static 'js/avatar.js' %}" defer></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>
