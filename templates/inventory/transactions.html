@@ -10,10 +10,30 @@
       <h1 class="page-title">Deduction Transactions &amp; Audit Log</h1>
       <p class="page-subtitle">Complete history of confirmed ingredient deductions, one-time reversals, and stockroom updates at SM City Lucena.</p>
     </div>
-    <div class="page-actions">
-      <a href="{% url 'inventory:transactions_export' %}?format=pdf&{{ request.GET.urlencode }}" class="btn btn-outline">Download PDF</a>
-      <a href="{% url 'inventory:transactions_export' %}?format=excel&{{ request.GET.urlencode }}" class="btn btn-outline">Download Excel</a>
-    </div>
+    <form method="get" action="{% url 'inventory:export_transactions_pdf' %}" class="page-actions">
+      <select name="period" class="select-input" aria-label="Transparency report period">
+        <option value="all">All Records</option>
+        <option value="day" selected>Specific Day</option>
+        <option value="week">This Week</option>
+        <option value="month">This Month</option>
+        <option value="year">This Year</option>
+      </select>
+      <input
+        type="date"
+        name="date"
+        class="date-input"
+        value="{% now 'Y-m-d' %}"
+        title="Reference date for Specific Day / Week / Month / Year report"
+        aria-label="Reference date for transparency report"
+      >
+      <input type="hidden" name="q" value="{{ filters.txn_q }}">
+      <button type="submit" class="btn btn-primary">Download PDF</button>
+      <button
+        type="submit"
+        formaction="{% url 'inventory:export_transactions_excel' %}"
+        class="btn btn-outline"
+      >Download Excel</button>
+    </form>
   </div>
 
   <section class="table-card u-mb-24">

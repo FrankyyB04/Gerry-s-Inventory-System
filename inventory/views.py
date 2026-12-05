@@ -854,6 +854,18 @@ def transactions_export_view(request):
     ]
     return _pdf_response(f'gerrys-transactions-records-{stamp}.pdf', "Gerry's Grill SM City Lucena - Transaction Records & Audit", filters_label, sections)
 
+@capability_required('view_transactions')
+@require_GET
+def export_transactions_pdf_view(request):
+    from .exports import build_styled_transparency_pdf
+    return build_styled_transparency_pdf(request)
+
+
+@capability_required('view_transactions')
+@require_GET
+def export_transactions_excel_view(request):
+    from .exports import build_styled_transparency_excel
+    return build_styled_transparency_excel(request)
 
 def error_403_view(request, exception=None):
     reason = str(exception) if exception else (

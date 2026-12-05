@@ -18,4 +18,6 @@ urlpatterns = [
     path('menu-recipes/<int:dish_id>/update/', views.recipe_update_view, name='recipe_update'),
     path('transactions/', views.transactions_history_view, name='transactions'),
     path('transactions/export/', views.transactions_export_view, name='transactions_export'),
+    path('transactions/export-pdf/', views.export_transactions_pdf_view, name='export_transactions_pdf'),
+    path('transactions/export-excel/', views.export_transactions_excel_view, name='export_transactions_excel'),
 ]
