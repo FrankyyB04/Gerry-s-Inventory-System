@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import csv
 from datetime import datetime, timedelta
 from decimal import Decimal
 import io
@@ -282,14 +283,24 @@ def excel_response(buf, filename):
 
 def get_filtered_transparency_data(request):
     """Shared period, date, and keyword filter logic for PDF and Excel transparency reports."""
+    from decimal import InvalidOperation
+    from django.utils.dateparse import parse_date
+    from accounts.models import AccountUser
     from .models import DeductionTransaction, InventoryAuditLog
 
+    date_str = request.GET.get('date', '').strip()
     period = request.GET.get('period', 'all').strip().lower()
-    if period not in ('day', 'week', 'month', 'year', 'all'):
+    if not date_str or period not in ('day', 'week', 'month', 'year', 'all'):
         period = 'all'
 
-    date_str = request.GET.get('date', '').strip()
     search_q = (request.GET.get('q') or request.GET.get('txn_q') or '').strip().lower()
+    txn_status = request.GET.get('txn_status', '').strip()
+    txn_role = request.GET.get('txn_role', '').strip()
+    txn_position = request.GET.get('txn_position', '').strip()
+    txn_from = request.GET.get('txn_from', '').strip()
+    txn_to = request.GET.get('txn_to', '').strip()
+    total_min = request.GET.get('total_min', '').strip()
+    total_max = request.GET.get('total_max', '').strip()
 
     tz = timezone.get_current_timezone()
     now_local = timezone.localtime(timezone.now(), tz)
@@ -302,6 +313,7 @@ def get_filtered_transparency_data(request):
                 period = 'day'
         except ValueError:
             target_date = now_local.date()
+            period = 'all'
 
     start_dt = None
     end_dt = None
@@ -340,6 +352,40 @@ def get_filtered_transparency_data(request):
         txn_qs = txn_qs.filter(created_at__range=(start_dt, end_dt))
         audit_qs = audit_qs.filter(created_at__range=(start_dt, end_dt))
 
+    if txn_status == 'COMPLETED':
+        txn_qs = txn_qs.filter(is_reversed=False)
+    elif txn_status == 'REVERSED':
+        txn_qs = txn_qs.filter(is_reversed=True)
+
+    valid_roles = {choice for choice, _label in AccountUser.Role.choices}
+    if txn_role in valid_roles:
+        txn_qs = txn_qs.filter(performed_by__role=txn_role)
+    if txn_position:
+        txn_qs = txn_qs.filter(performed_by__job_position=txn_position)
+
+    parsed_from = parse_date(txn_from) if txn_from else None
+    parsed_to = parse_date(txn_to) if txn_to else None
+    if parsed_from:
+        txn_qs = txn_qs.filter(created_at__date__gte=parsed_from)
+    if parsed_to:
+        txn_qs = txn_qs.filter(created_at__date__lte=parsed_to)
+
+    def _parse_dec(raw):
+        if not raw:
+            return None
+        try:
+            val = Decimal(raw)
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        return val if val.is_finite() else None
+
+    parsed_min = _parse_dec(total_min)
+    parsed_max = _parse_dec(total_max)
+    if parsed_min is not None:
+        txn_qs = txn_qs.filter(total_ingredient_cost__gte=parsed_min)
+    if parsed_max is not None:
+        txn_qs = txn_qs.filter(total_ingredient_cost__lte=parsed_max)
+
     filtered_txns = []
     for txn in txn_qs:
         actor_name = getattr(txn.performed_by, 'full_name', '') or ''
@@ -354,7 +400,8 @@ def get_filtered_transparency_data(request):
             f"{it.ingredient_name_snapshot} ({it.quantity_deducted} {it.unit_snapshot} @ PHP {it.unit_price_snapshot:,.2f})"
             for it in items_list
         )
-        haystack = f"{txn.reference_code} {actor_name} {actor_id} {actor_pos} {dishes_txt} {items_txt} {txn.status}".lower()
+        status_label = 'Reversed' if txn.is_reversed else 'Completed'
+        haystack = f"{txn.reference_code} {actor_name} {actor_id} {actor_pos} {dishes_txt} {items_txt} {status_label}".lower()
         if not search_q or search_q in haystack:
             filtered_txns.append({
                 'txn': txn,
