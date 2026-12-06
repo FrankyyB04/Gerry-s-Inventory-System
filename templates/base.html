@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}?v=2">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=2">
   {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -382,7 +382,7 @@
   <script src="{% static 'js/bars.js' %}" defer></script>
   <script src="{% static 'js/modals.js' %}" defer></script>
   <script src="{% static 'js/toasts.js' %}" defer></script>
-  <script src="{% static 'js/avatar.js' %}" defer></script>
+  <script src="{% static 'js/avatar.js' %}?v=2" defer></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>
