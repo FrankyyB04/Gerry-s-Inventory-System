@@ -2,6 +2,9 @@
 
 Web-based Branch Inventory & Recipe Costing System built with **Django** for **Gerry's Grill — SM City Lucena**, following the System Design Specification, Design Properties, and Role-Based Process Flow.
 
+- **Live Deployment:** [https://FrancoB05.pythonanywhere.com](https://FrancoB05.pythonanywhere.com) *(production credentials are provided separately in the course submission notes for security)*
+- **Database Schema:** [Entity Relationship Diagram (ERD)](./Entity%20Relationship%20Diagram(ERD).md)
+
 ## Key Features & Authorizations Implemented
 - **Provisioned Account ID Authentication (`/accounts/login/`):** A single sign-in page serves every role; the account role decides the landing page. Public self-registration (`/accounts/register/`, `/accounts/signup/`) is explicitly blocked (`HTTP 403` + audit logged) per Business Rule 2. Supports developer-provisioned accounts (`System Administrator`, `Store Manager` and `Staff` with distinct job positions such as `Kitchen Staff` and `Bar Staff`).
 - **Role-Based Access Control (RBAC) & Django Permission Groups:**
@@ -54,7 +57,7 @@ Web-based Branch Inventory & Recipe Costing System built with **Django** for **G
    ```bash
    python manage.py runserver
    ```
-8. Open `http://127.0.0.1:8000/` in your browser and sign in with:
+8. Open `http://127.0.0.1:8000/` in your browser and sign in with the **local development credentials** (`DJANGO_DEBUG=True` only):
    - **Store Manager:** `MGR-LUC-001` / `ManagerLucena#2026`
    - **Kitchen Staff:** `STF-LUC-001` / `StaffLucena#2026`
    - **Bar Staff:** `STF-LUC-002` / `BarStaffLucena#2026`
@@ -62,4 +65,4 @@ Web-based Branch Inventory & Recipe Costing System built with **Django** for **G
    - **System Administrator (analytics & staff accounts):** `DEV-ADMIN-001` / `DevAdminLucena#2026`
    - **Developer superuser portal (`/secure-branch-admin/`):** same `DEV-ADMIN-001` account
 
-Before any non-local deployment, set `DJANGO_DEBUG=False` and the HTTPS flags (`SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `SECURE_HSTS_SECONDS`) in `.env`, then run `python manage.py collectstatic --noinput`.
+> **Production Security Note:** When `DJANGO_DEBUG=False`, `seed_lucena_data` disables the public demo passwords above and generates unique cryptographically random passwords per account at seed time so public repository visitors cannot authenticate against the live deployment. Before deploying, set `DJANGO_DEBUG=False` and the HTTPS flags (`SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `SECURE_HSTS_SECONDS`) in `.env`, then run `python manage.py collectstatic --noinput`.
