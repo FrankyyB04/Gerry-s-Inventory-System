@@ -62,6 +62,10 @@ class AvatarUploadForm(forms.Form):
     """
     avatar = forms.FileField()
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.decoded_image = None
+
     def clean_avatar(self):
         upload = self.cleaned_data['avatar']
         if upload.size is None or upload.size == 0:
@@ -70,28 +74,31 @@ class AvatarUploadForm(forms.Form):
             raise ValidationError('Choose an image no larger than 2 MB.')
 
         raw = upload.read()
-        upload.seek(0)
 
         try:
-            with Image.open(io.BytesIO(raw)) as probe:
-                image_format = (probe.format or '').upper()
-                width, height = probe.size
+            image = Image.open(io.BytesIO(raw))
+            image_format = (image.format or '').upper()
+            width, height = image.size
         except Exception:
             raise ValidationError('That file is not a readable image.')
 
         if image_format not in AVATAR_ALLOWED_FORMATS:
+            image.close()
             raise ValidationError('Profile pictures must be a JPG, PNG or WebP image.')
         if width < AVATAR_MIN_SIDE or height < AVATAR_MIN_SIDE:
+            image.close()
             raise ValidationError('That image is too small — use at least 64 × 64 pixels.')
         if width > AVATAR_MAX_SIDE or height > AVATAR_MAX_SIDE or width * height > AVATAR_MAX_PIXELS:
+            image.close()
             raise ValidationError('That image is too large — use an image no bigger than 6000 × 6000 pixels.')
 
         try:
-            with Image.open(io.BytesIO(raw)) as decoded:
-                decoded.load()
+            image.load()
         except Exception:
+            image.close()
             raise ValidationError('That image could not be decoded.')
 
+        self.decoded_image = image
         return upload
 
 
@@ -142,10 +149,12 @@ class BranchAccountForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         self.is_create = kwargs.pop('is_create', False)
+        self.actor = kwargs.pop('actor', None)
         super().__init__(*args, **kwargs)
         self.fields['role'].choices = [
             (AccountUser.Role.STAFF, 'Staff'),
             (AccountUser.Role.STORE_MANAGER, 'Store Manager'),
+            (AccountUser.Role.SYSTEM_ADMIN, 'System Administrator'),
         ]
         self.fields['password'].required = self.is_create
         if not self.is_create:
@@ -156,6 +165,15 @@ class BranchAccountForm(forms.ModelForm):
         if password:
             validate_password(password, self.instance)
         return password
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not self.is_create and self.actor and self.instance and self.instance.pk == self.actor.pk:
+            if not cleaned_data.get('is_active', True):
+                self.add_error('is_active', 'You cannot deactivate your own System Administrator account.')
+            if cleaned_data.get('role') != AccountUser.Role.SYSTEM_ADMIN:
+                self.add_error('role', 'You cannot downgrade your own System Administrator role.')
+        return cleaned_data
 
     def save(self, commit=True):
         user = super().save(commit=False)

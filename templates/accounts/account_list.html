@@ -7,8 +7,8 @@
   <div class="page-header">
     <div>
       <p class="page-eyebrow">STAFF ACCOUNTS</p>
-      <h1 class="page-title">Staff Account Management</h1>
-      <p class="page-subtitle">Provision, update or deactivate Store Manager and Staff accounts. The Store Manager cannot access this page.</p>
+      <h1 class="page-title">Account Management</h1>
+      <p class="page-subtitle">Provision, update, reset passwords, or deactivate System Administrator, Store Manager, and Staff accounts.</p>
     </div>
     <div class="page-actions">
       <a href="{% url 'system_admin:dashboard' %}" class="btn btn-outline">&larr; System analytics</a>
@@ -93,6 +93,7 @@
         <input type="text" name="q" value="{{ search_q }}" class="search-input" placeholder="Search account ID, name or position">
         <select name="role" class="select-input" aria-label="Filter by role">
           <option value="">All roles</option>
+          <option value="SYSTEM_ADMIN" {% if role_filter == 'SYSTEM_ADMIN' %}selected{% endif %}>System Administrator</option>
           <option value="STAFF" {% if role_filter == 'STAFF' %}selected{% endif %}>Staff</option>
           <option value="STORE_MANAGER" {% if role_filter == 'STORE_MANAGER' %}selected{% endif %}>Store Manager</option>
         </select>

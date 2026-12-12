@@ -24,7 +24,13 @@ from .models import (
     MenuCategory,
     RecipeIngredient,
 )
-from .exports import build_transactions_workbook, excel_response, _pdf_response
+from .exports import (
+    EXPORT_MAX_AUDIT_LOGS,
+    EXPORT_MAX_TRANSACTIONS,
+    build_transactions_workbook,
+    excel_response,
+    _pdf_response,
+)
 from .services import (
     InventoryOperationError,
     calculate_dish_order_requirements,
@@ -655,7 +661,7 @@ def _parse_decimal_param(value):
     return parsed
 
 
-def _build_transactions_context(request):
+def _build_transactions_context(request, *, txn_limit: int = 50, audit_limit: int = 60):
     txn_q = request.GET.get('txn_q', '').strip()
     txn_status = request.GET.get('txn_status', '').strip()
     txn_role = request.GET.get('txn_role', '').strip()
@@ -702,7 +708,7 @@ def _build_transactions_context(request):
     if parsed_max is not None:
         transactions = transactions.filter(total_ingredient_cost__lte=parsed_max)
 
-    transactions = list(transactions[:50])
+    transactions = list(transactions[:txn_limit])
 
     audit_action = request.GET.get('audit_action', '').strip()
     audit_q = request.GET.get('audit_q', '').strip()
@@ -735,7 +741,7 @@ def _build_transactions_context(request):
         audit_logs = audit_logs.filter(created_at__date__gte=parsed_audit_from)
     if parsed_audit_to:
         audit_logs = audit_logs.filter(created_at__date__lte=parsed_audit_to)
-    audit_logs = list(audit_logs[:60])
+    audit_logs = list(audit_logs[:audit_limit])
 
     can_view_security = request.user.has_capability('view_security_audit')
     security_logs = []
@@ -814,12 +820,18 @@ def transactions_export_view(request):
     fmt = request.GET.get('format', '').lower().strip()
     if fmt not in {'pdf', 'excel'}:
         return HttpResponseBadRequest('Unsupported export format.')
-    ctx = _build_transactions_context(request)
+    ctx = _build_transactions_context(
+        request,
+        txn_limit=EXPORT_MAX_TRANSACTIONS,
+        audit_limit=EXPORT_MAX_AUDIT_LOGS,
+    )
     generated_at = timezone.localtime()
     stamp = generated_at.strftime('%Y%m%d-%H%M')
     filters = ctx['filters']
     active_filters = [f"{k}={v}" for k, v in filters.items() if v]
     filters_label = 'Filters: ' + (', '.join(active_filters) if active_filters else 'All records (current export scope)')
+    if len(ctx['transactions']) >= EXPORT_MAX_TRANSACTIONS or len(ctx['audit_logs']) >= EXPORT_MAX_AUDIT_LOGS:
+        filters_label += f" [Capped at {EXPORT_MAX_TRANSACTIONS} rows/section]"
 
     if fmt == 'excel':
         buf = build_transactions_workbook(
@@ -833,7 +845,10 @@ def transactions_export_view(request):
     from .exports import _money
     txn_rows = []
     for t in ctx['transactions']:
-        dishes = ', '.join(f"{d.get('name','Dish')} x{d.get('qty',0)}" for d in (t.dish_orders_snapshot or []))
+        dishes = ', '.join(
+            f"{d.get('name', 'Dish')} x{d.get('orders') if d.get('orders') is not None else d.get('qty', 0)}"
+            for d in (t.dish_orders_snapshot or [])
+        )
         txn_rows.append([
             t.reference_code,
             timezone.localtime(t.created_at).strftime('%Y-%m-%d %I:%M %p'),

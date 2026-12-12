@@ -11,6 +11,10 @@ from io import BytesIO
 
 from django.http import HttpResponse
 from django.utils import timezone
+
+EXPORT_MAX_TRANSACTIONS = 500
+EXPORT_MAX_AUDIT_LOGS = 500
+
 try:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -187,7 +191,10 @@ def build_transactions_workbook(*, transactions, audit_logs, generated_at, filte
     ws.append(['Reference', 'Date/Time', 'Performed By', 'Account ID', 'Role', 'Position', 'Dishes', 'Ingredients Deducted', 'Total Cost', 'Status', 'Reversed By', 'Reversal Reason'])
     _style_header_row(ws, ws.max_row)
     for txn in transactions:
-        dishes = '; '.join(f"{d.get('name','Dish')} x{d.get('qty',0)}" for d in (txn.dish_orders_snapshot or []))
+        dishes = '; '.join(
+            f"{d.get('name', 'Dish')} x{d.get('orders') if d.get('orders') is not None else d.get('qty', 0)}"
+            for d in (txn.dish_orders_snapshot or [])
+        )
         ingredients = '; '.join(f"{i.ingredient_name_snapshot} -{i.quantity_deducted:g} {i.unit_snapshot}" for i in txn.items.all())
         ws.append([
             txn.reference_code,
@@ -387,6 +394,7 @@ def get_filtered_transparency_data(request):
         txn_qs = txn_qs.filter(total_ingredient_cost__lte=parsed_max)
 
     filtered_txns = []
+    txns_truncated = False
     for txn in txn_qs:
         actor_name = getattr(txn.performed_by, 'full_name', '') or ''
         actor_id = getattr(txn.performed_by, 'account_id', '') or ''
@@ -403,6 +411,9 @@ def get_filtered_transparency_data(request):
         status_label = 'Reversed' if txn.is_reversed else 'Completed'
         haystack = f"{txn.reference_code} {actor_name} {actor_id} {actor_pos} {dishes_txt} {items_txt} {status_label}".lower()
         if not search_q or search_q in haystack:
+            if len(filtered_txns) >= EXPORT_MAX_TRANSACTIONS:
+                txns_truncated = True
+                break
             filtered_txns.append({
                 'txn': txn,
                 'actor_name': actor_name,
@@ -414,16 +425,23 @@ def get_filtered_transparency_data(request):
             })
 
     filtered_audits = []
+    audits_truncated = False
     for log in audit_qs:
         actor_name = getattr(log.actor, 'full_name', '') or ''
         actor_id = getattr(log.actor, 'account_id', '') or ''
         haystack = f"{log.get_action_type_display()} {actor_name} {actor_id} {log.target_label} {log.summary}".lower()
         if not search_q or search_q in haystack:
+            if len(filtered_audits) >= EXPORT_MAX_AUDIT_LOGS:
+                audits_truncated = True
+                break
             filtered_audits.append({
                 'log': log,
                 'actor_name': actor_name,
                 'actor_id': actor_id,
             })
+
+    if txns_truncated or audits_truncated:
+        period_label = f"{period_label} [Capped at {EXPORT_MAX_TRANSACTIONS} rows/section]"
 
     completed_count = sum(1 for row in filtered_txns if not row['txn'].is_reversed)
     reversed_count = sum(1 for row in filtered_txns if row['txn'].is_reversed)
@@ -446,6 +464,8 @@ def get_filtered_transparency_data(request):
         'now_local': now_local,
         'filtered_txns': filtered_txns,
         'filtered_audits': filtered_audits,
+        'txns_truncated': txns_truncated,
+        'audits_truncated': audits_truncated,
         'completed_count': completed_count,
         'reversed_count': reversed_count,
         'active_total': active_total,

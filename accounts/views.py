@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -32,6 +33,7 @@ from .models import AccountUser, LoginAttemptTracker, SecurityAuditLog
 from .permissions import sync_user_role_permissions
 
 MAX_FAILED_ATTEMPTS = 5
+MAX_ACCOUNT_FAILED_ATTEMPTS = 10
 LOCKOUT_MINUTES = 15
 
 
@@ -68,11 +70,21 @@ def login_view(request):
         ip_address = get_client_ip(request) or '0.0.0.0'
         user_agent = request.META.get('HTTP_USER_AGENT', '')[:255]
 
+        now = timezone.now()
         tracker_key = f"{account_id}:{ip_address}"
-        tracker, _ = LoginAttemptTracker.objects.get_or_create(identifier=tracker_key)
+        account_tracker_key = f"account:{account_id}"
 
-        if tracker.is_locked():
-            remaining = int((tracker.locked_until - timezone.now()).total_seconds() // 60) + 1
+        tracker, _ = LoginAttemptTracker.objects.get_or_create(identifier=tracker_key)
+        account_tracker, _ = LoginAttemptTracker.objects.get_or_create(identifier=account_tracker_key)
+
+        if tracker.is_locked() or account_tracker.is_locked():
+            lock_expiries = [
+                t.locked_until for t in (tracker, account_tracker)
+                if t.is_locked() and t.locked_until
+            ]
+            latest_expiry = max(lock_expiries)
+            remaining = int((latest_expiry - now).total_seconds() // 60) + 1
+            lockout_scope = 'Account-wide' if account_tracker.is_locked() else 'IP-scoped'
             lockout_message = (
                 f"Too many failed sign-in attempts. Terminal access for this Account ID is temporarily locked "
                 f"for {remaining} minute(s)."
@@ -82,9 +94,15 @@ def login_view(request):
                 account_id_attempted=account_id,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                detail='Attempted login while locked out.',
+                detail=f"Attempted login while locked out ({lockout_scope}).",
             )
             return render(request, 'accounts/login.html', {'form': form, 'lockout_message': lockout_message}, status=429)
+
+        # Clear expired lockout counters so users get a fresh window after cooldown
+        for item in (tracker, account_tracker):
+            if item.locked_until and item.locked_until <= now:
+                item.failed_attempts = 0
+                item.locked_until = None
 
         # Constant-time lookup & authentication check to prevent timing-based user enumeration
         candidate = AccountUser.objects.filter(account_id=account_id).first()
@@ -98,10 +116,11 @@ def login_view(request):
             # Ensure role permission group is up to date
             sync_user_role_permissions(user)
 
-            # Reset failed attempts tracker
-            tracker.failed_attempts = 0
-            tracker.locked_until = None
-            tracker.save(update_fields=['failed_attempts', 'locked_until', 'last_attempt_at'])
+            # Reset both per-IP and account-wide failed attempts trackers
+            for item in (tracker, account_tracker):
+                item.failed_attempts = 0
+                item.locked_until = None
+                item.save(update_fields=['failed_attempts', 'locked_until', 'last_attempt_at'])
 
             login(request, user)
             request.session.cycle_key()  # Prevent session fixation
@@ -121,17 +140,33 @@ def login_view(request):
             )
             return post_login_redirect(user)
 
-        # Failed login handling
+        # Failed login handling (increment both per-IP and account-wide counters)
         tracker.failed_attempts += 1
-        if tracker.failed_attempts >= MAX_FAILED_ATTEMPTS:
-            tracker.locked_until = timezone.now() + timedelta(minutes=LOCKOUT_MINUTES)
+        account_tracker.failed_attempts += 1
+
+        ip_triggered = tracker.failed_attempts >= MAX_FAILED_ATTEMPTS
+        account_triggered = account_tracker.failed_attempts >= MAX_ACCOUNT_FAILED_ATTEMPTS
+
+        if ip_triggered:
+            tracker.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+        if account_triggered:
+            account_tracker.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+
+        if ip_triggered or account_triggered:
+            trigger_reason = (
+                f"{MAX_ACCOUNT_FAILED_ATTEMPTS} distributed attempts across IPs"
+                if account_triggered else f"{MAX_FAILED_ATTEMPTS} invalid attempts"
+            )
             lockout_message = (
-                f"Account temporarily locked after {MAX_FAILED_ATTEMPTS} invalid attempts. "
+                f"Account temporarily locked after {trigger_reason}. "
                 f"Please wait {LOCKOUT_MINUTES} minutes or contact system administration."
             )
             event_type = SecurityAuditLog.EventType.LOGIN_LOCKED
         else:
-            remaining_tries = MAX_FAILED_ATTEMPTS - tracker.failed_attempts
+            remaining_tries = min(
+                MAX_FAILED_ATTEMPTS - tracker.failed_attempts,
+                MAX_ACCOUNT_FAILED_ATTEMPTS - account_tracker.failed_attempts,
+            )
             form.add_error(
                 None,
                 f"Invalid Account ID or password. ({remaining_tries} attempt(s) remaining before temporary lockout.)"
@@ -139,13 +174,17 @@ def login_view(request):
             event_type = SecurityAuditLog.EventType.LOGIN_FAILED
 
         tracker.save(update_fields=['failed_attempts', 'locked_until', 'last_attempt_at'])
+        account_tracker.save(update_fields=['failed_attempts', 'locked_until', 'last_attempt_at'])
         SecurityAuditLog.objects.create(
             event_type=event_type,
             account_id_attempted=account_id,
             user=candidate,
             ip_address=ip_address,
             user_agent=user_agent,
-            detail=f"Failed login attempt #{tracker.failed_attempts}",
+            detail=(
+                f"Failed login attempt #{tracker.failed_attempts} from {ip_address} "
+                f"(account total: #{account_tracker.failed_attempts})"
+            ),
         )
 
     return render(request, 'accounts/login.html', {'form': form, 'lockout_message': lockout_message})
@@ -257,9 +296,9 @@ def purge_orphan_avatars(grace_seconds: int = AVATAR_ORPHAN_GRACE_SECONDS) -> in
 def avatar_update_view(request):
     """
     Stores a square profile picture. The browser crop is only a convenience:
-    AvatarUploadForm sniffs and size-limits the file, then this view decodes it,
-    centre-crops it square, scales it and re-encodes it as JPEG so no metadata or
-    crafted payload from the original file reaches the media folder.
+    AvatarUploadForm sniffs, size-limits and decodes the file once, then this view
+    reuses that decoded image to centre-crop, scale and re-encode it as JPEG so no
+    metadata or crafted payload from the original file reaches the media folder.
     """
     form = AvatarUploadForm(request.POST, request.FILES)
     if not form.is_valid():
@@ -267,10 +306,13 @@ def avatar_update_view(request):
         error = field_errors[0]['message'] if field_errors else 'Choose a valid image file.'
         return JsonResponse({'ok': False, 'error': error}, status=400)
 
-    upload = form.cleaned_data['avatar']
+    source = form.decoded_image
     try:
-        source = Image.open(io.BytesIO(upload.read()))
-        source.load()
+        if source is None:
+            upload = form.cleaned_data['avatar']
+            source = Image.open(io.BytesIO(upload.read()))
+            source.load()
+
         image = ImageOps.exif_transpose(source)
 
         width, height = image.size
@@ -295,6 +337,9 @@ def avatar_update_view(request):
             {'ok': False, 'error': 'That image could not be processed. Please try another photo.'},
             status=400,
         )
+    finally:
+        if source is not None:
+            source.close()
 
     # Random file name per upload: no collisions, and the new URL bypasses stale caches.
     try:
@@ -422,6 +467,11 @@ def blocked_registration_view(request):
 # ---------------------------------------------------------------------------
 
 BRANCH_ACCOUNT_ROLES = (AccountUser.Role.STORE_MANAGER, AccountUser.Role.STAFF)
+MANAGED_ACCOUNT_ROLES = (
+    AccountUser.Role.SYSTEM_ADMIN,
+    AccountUser.Role.STORE_MANAGER,
+    AccountUser.Role.STAFF,
+)
 
 
 def _audit_provisioning(request, detail):
@@ -439,19 +489,19 @@ def _audit_provisioning(request, detail):
 @system_admin_required
 @require_http_methods(['GET'])
 def system_admin_accounts_view(request):
-    """System Administrator: list, search and edit provisioned branch accounts."""
+    """System Administrator: list, search and edit provisioned accounts."""
     search_q = request.GET.get('q', '').strip()
     role_filter = request.GET.get('role', '').strip()
     status_filter = request.GET.get('status', '').strip()
 
-    accounts = AccountUser.objects.filter(role__in=BRANCH_ACCOUNT_ROLES)
+    accounts = AccountUser.objects.filter(role__in=MANAGED_ACCOUNT_ROLES)
     if search_q:
         accounts = accounts.filter(
             Q(account_id__icontains=search_q)
             | Q(full_name__icontains=search_q)
             | Q(job_position__icontains=search_q)
         )
-    if role_filter in BRANCH_ACCOUNT_ROLES:
+    if role_filter in MANAGED_ACCOUNT_ROLES:
         accounts = accounts.filter(role=role_filter)
     if status_filter == 'active':
         accounts = accounts.filter(is_active=True)
@@ -462,19 +512,21 @@ def system_admin_accounts_view(request):
     edit_account = None
     if edit_id.isdigit():
         edit_account = AccountUser.objects.filter(
-            pk=int(edit_id), role__in=BRANCH_ACCOUNT_ROLES
+            pk=int(edit_id), role__in=MANAGED_ACCOUNT_ROLES
         ).first()
 
     form = BranchAccountForm(instance=edit_account, is_create=edit_account is None)
 
-    # The brute-force tracker is keyed by "ACCOUNT_ID:IP". Surface any account that
-    # currently has an unexpired lockout so the administrator can clear it.
-    locked_account_ids = {
-        identifier.split(':', 1)[0]
-        for identifier in LoginAttemptTracker.objects.filter(
-            locked_until__gt=timezone.now()
-        ).values_list('identifier', flat=True)
-    }
+    # Trackers are keyed as "ACCOUNT_ID:IP" or "account:ACCOUNT_ID". Surface any
+    # account that currently has an unexpired lockout so the administrator can clear it.
+    locked_account_ids = set()
+    for identifier in LoginAttemptTracker.objects.filter(
+        locked_until__gt=timezone.now()
+    ).values_list('identifier', flat=True):
+        if identifier.startswith('account:'):
+            locked_account_ids.add(identifier.split(':', 1)[1])
+        else:
+            locked_account_ids.add(identifier.split(':', 1)[0])
 
     return render(request, 'accounts/account_list.html', {
         'active_nav': 'accounts_admin',
@@ -516,22 +568,43 @@ def system_admin_account_create_view(request):
     return redirect('system_admin:accounts')
 
 
+def _revoke_user_sessions(target_user: AccountUser, exclude_session_key: str = '') -> int:
+    """Deletes all active database sessions belonging to target_user."""
+    revoked_count = 0
+    target_id_str = str(target_user.pk)
+    active_sessions = Session.objects.filter(expire_date__gt=timezone.now())
+    for session in active_sessions.iterator():
+        if exclude_session_key and session.session_key == exclude_session_key:
+            continue
+        try:
+            session_data = session.get_decoded()
+        except Exception:
+            continue
+        if str(session_data.get('_auth_user_id', '')) == target_id_str:
+            session.delete()
+            revoked_count += 1
+    return revoked_count
+
+
 @never_cache
 @system_admin_required
 @require_POST
 def system_admin_account_update_view(request, pk: int):
     """System Administrator: update identity, job position, role, status or password."""
-    account = get_object_or_404(AccountUser, pk=pk, role__in=BRANCH_ACCOUNT_ROLES)
+    account = get_object_or_404(AccountUser, pk=pk, role__in=MANAGED_ACCOUNT_ROLES)
     old_active = account.is_active
-    form = BranchAccountForm(request.POST, instance=account, is_create=False)
+    old_role = account.role
+    form = BranchAccountForm(request.POST, instance=account, is_create=False, actor=request.user)
     if form.is_valid():
         password_changed = bool(form.cleaned_data.get('password'))
         user = form.save()
+        role_changed = old_role != user.role
         sync_user_role_permissions(user)
         _audit_provisioning(
             request,
             f"Updated {user.account_id} ({user.get_role_display()}, {user.job_position}); "
-            f"active {old_active} -> {user.is_active}; password_reset={password_changed}.",
+            f"role {old_role} -> {user.role}; active {old_active} -> {user.is_active}; "
+            f"password_reset={password_changed}.",
         )
         if password_changed:
             SecurityAuditLog.objects.create(
@@ -542,6 +615,29 @@ def system_admin_account_update_view(request, pk: int):
                 user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
                 detail=f"Password reset by {request.user.account_id} for {user.account_id}.",
             )
+
+        if password_changed or role_changed:
+            revoked_sessions = _revoke_user_sessions(
+                user,
+                exclude_session_key=request.session.session_key or '',
+            )
+            reasons = []
+            if password_changed:
+                reasons.append('password reset')
+            if role_changed:
+                reasons.append(f"role changed ({old_role} -> {user.role})")
+            SecurityAuditLog.objects.create(
+                event_type=SecurityAuditLog.EventType.SESSION_REVOKED,
+                account_id_attempted=user.account_id,
+                user=request.user,
+                ip_address=get_client_ip(request),
+                user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+                detail=(
+                    f"Revoked {revoked_sessions} active session(s) for {user.account_id} "
+                    f"due to {' & '.join(reasons)}."
+                ),
+            )
+
         messages.success(request, f"Updated account {user.account_id} ({user.full_name}).")
     else:
         error_text = "; ".join(
@@ -556,14 +652,15 @@ def system_admin_account_update_view(request, pk: int):
 @require_POST
 def system_admin_unlock_account_view(request, pk: int):
     """
-    System Administrator: clear the brute-force login lockout for a branch account.
+    System Administrator: clear the brute-force login lockout for a managed account.
 
     Lockouts are tracked per Account ID and client IP, so every tracker row for the
     account is removed. The action itself is written to the immutable security log.
     """
-    account = get_object_or_404(AccountUser, pk=pk, role__in=BRANCH_ACCOUNT_ROLES)
+    account = get_object_or_404(AccountUser, pk=pk, role__in=MANAGED_ACCOUNT_ROLES)
     trackers = LoginAttemptTracker.objects.filter(
-        identifier__startswith=f"{account.account_id}:"
+        Q(identifier__startswith=f"{account.account_id}:")
+        | Q(identifier=f"account:{account.account_id}")
     )
     cleared = trackers.count()
     trackers.delete()

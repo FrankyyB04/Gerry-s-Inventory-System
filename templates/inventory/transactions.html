@@ -205,7 +205,7 @@
               {{ log.actor.full_name }} ({{ log.actor.account_id }})
               <span class="item-sub-code">{{ log.actor_role|default:log.actor.role }} &middot; {{ log.actor_job_position|default:log.actor.job_position }}</span>
             </td>
-            <td><strong>{{ log.target_label }}</strong></td>
+            <td class="u-nowrap"><strong>{{ log.target_label }}</strong></td>
             <td>{{ log.summary }}</td>
           </tr>
           {% endfor %}

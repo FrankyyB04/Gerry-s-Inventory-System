@@ -1,4 +1,7 @@
 from functools import wraps
+import ipaddress
+
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
@@ -6,11 +9,53 @@ from django.http import JsonResponse
 from .models import AccountUser, SecurityAuditLog
 
 
+def _parse_valid_ip(raw_ip):
+    if not raw_ip:
+        return None
+    candidate = raw_ip.strip()
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
+def _is_trusted_proxy(ip_str: str) -> bool:
+    trusted_proxies = getattr(settings, 'TRUSTED_PROXY_IPS', ())
+    if not ip_str or not trusted_proxies:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    for entry in trusted_proxies:
+        try:
+            if addr in ipaddress.ip_network(entry.strip(), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def get_client_ip(request):
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+    remote_ip = _parse_valid_ip(request.META.get('REMOTE_ADDR'))
+    if not remote_ip:
+        return None
+
+    # Ignore X-Forwarded-For unless the immediate peer is an explicitly trusted proxy
+    if not _is_trusted_proxy(remote_ip):
+        return remote_ip
+
+    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+        # Walk right-to-left to stop at the first untrusted client IP (prevents left-side spoofing)
+        for part in reversed(x_forwarded_for.split(',')):
+            candidate = _parse_valid_ip(part)
+            if candidate and not _is_trusted_proxy(candidate):
+                return candidate
+
+    return remote_ip
 
 
 def _is_ajax_or_json(request) -> bool:

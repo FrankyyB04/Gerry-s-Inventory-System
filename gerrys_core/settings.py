@@ -171,6 +171,14 @@ SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2621440  # 2.5 MB
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 500
 
+# Reverse Proxy Trust Boundary (comma-separated IPs or CIDRs, e.g. 127.0.0.1,10.0.0.0/8)
+# Leave empty when not behind a trusted reverse proxy so X-Forwarded-For cannot be spoofed.
+TRUSTED_PROXY_IPS = [
+    ip.strip()
+    for ip in os.environ.get('TRUSTED_PROXY_IPS', '').split(',')
+    if ip.strip()
+]
+
 # Production TLS / HSTS settings (controlled via .env)
 SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', False)
 SESSION_COOKIE_SECURE = env_bool('SESSION_COOKIE_SECURE', False)
