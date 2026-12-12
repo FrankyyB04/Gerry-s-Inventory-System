@@ -6,6 +6,7 @@ app_name = 'inventory'
 
 urlpatterns = [
     path('', views.root_redirect_view, name='root'),
+    path("create/", views.ingredient_create_view, name="ingredient_create"),
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('ingredient-desk/', RedirectView.as_view(pattern_name='inventory:inventory_list', permanent=False)),
     path('inventory/', views.inventory_list_view, name='inventory_list'),
