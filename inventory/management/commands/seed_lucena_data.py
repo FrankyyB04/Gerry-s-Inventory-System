@@ -1,4 +1,7 @@
 from decimal import Decimal
+import os
+import secrets
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -31,7 +34,8 @@ class Command(BaseCommand):
             ('STF-LUC-002', 'Marco Reyes', AccountUser.Role.STAFF, 'Bar Staff', 'BarStaffLucena#2026', False),
             ('STF-LUC-003', 'Paolo Bautista', AccountUser.Role.STAFF, 'Inventory & Stock Clerk', 'GerrysClerk@2026', False),
         ]
-        for acc_id, full_name, role, pos, pwd, is_dev_superuser in users_spec:
+        env_seed_password = os.environ.get('SEED_DEFAULT_PASSWORD', '').strip()
+        for acc_id, full_name, role, pos, dev_pwd, is_dev_superuser in users_spec:
             user, created = AccountUser.objects.update_or_create(
                 account_id=acc_id,
                 defaults={
@@ -44,7 +48,14 @@ class Command(BaseCommand):
                 }
             )
             if created:
-                user.set_password(pwd)
+                if env_seed_password:
+                    initial_pwd = env_seed_password
+                elif settings.DEBUG:
+                    initial_pwd = dev_pwd
+                else:
+                    initial_pwd = secrets.token_urlsafe(16)
+                    self.stdout.write(f"Generated temporary password for {acc_id}: {initial_pwd}")
+                user.set_password(initial_pwd)
                 user.save()
             sync_user_role_permissions(user)
 
